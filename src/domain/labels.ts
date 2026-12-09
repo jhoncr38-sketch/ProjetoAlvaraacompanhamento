@@ -50,10 +50,18 @@ export const EXPIRATION_LEVEL_LABEL: Record<ExpirationLevel, string> = {
   vencida: 'Vencida',
 }
 
+/** Selo da empresa. Para "Pendente" (grupo `pendencia` sem licença vencida), use `companyHealthLabel`. */
 export const COMPANY_HEALTH_LABEL: Record<CompanyHealth, string> = {
   regular: 'Regular',
   atencao: 'Atenção',
   pendencia: 'Vencida',
+}
+
+/** Nome do grupo nos filtros: `pendencia` reúne empresas com licença vencida ou pendente. */
+export const COMPANY_HEALTH_FILTER_LABEL: Record<CompanyHealth, string> = {
+  regular: 'Regular',
+  atencao: 'Atenção',
+  pendencia: 'Vencida ou pendente',
 }
 
 export const COMPANY_STATUS_LABEL: Record<CompanyStatus, string> = {

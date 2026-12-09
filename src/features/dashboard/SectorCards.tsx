@@ -31,16 +31,17 @@ export function SectorBanner({ sector }: { sector: Sector }) {
   )
 }
 
-function Stat({ tone, glyph, value, one, many, className }: {
+function Stat({ tone, glyph, value, one, many, className, title }: {
   tone: 'danger' | 'warn' | 'ok'
   glyph: 'alert' | 'check'
   value: number
   one: string
   many: string
   className: string
+  title?: string
 }) {
   return (
-    <li className={cn('flex items-center gap-2.5 text-[14.5px] leading-6 whitespace-nowrap', className)}>
+    <li className={cn('flex items-center gap-2.5 text-[14.5px] leading-6 whitespace-nowrap', className)} title={title}>
       <SolidStatusIcon tone={tone} glyph={glyph} size={17} />
       <span>
         {value} {value === 1 ? one : many}
@@ -104,7 +105,7 @@ export function SectorCards({
                 {total} {total === 1 ? 'empresa' : 'empresas'}
               </p>
               <ul className="mt-[5px] mb-[9px] flex flex-col">
-                <Stat tone="danger" glyph="alert" value={pendencia} one="vencida" many="vencidas" className="text-danger-ink" />
+                <Stat tone="danger" glyph="alert" value={pendencia} one="vencida" many="vencidas" className="text-danger-ink" title="Empresas com licença vencida ou pendente" />
                 <Stat tone="warn" glyph="alert" value={atencao} one="em atenção" many="em atenção" className="text-warn-ink" />
                 <Stat tone="ok" glyph="check" value={regular} one="regular" many="regulares" className="text-ok-ink" />
               </ul>

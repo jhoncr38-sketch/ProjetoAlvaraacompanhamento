@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ui/States'
 import { Table, TableFrame, TD, TH, THead, TR } from '@/components/ui/Table'
 import { formatCnpj, normalizeCnpj } from '@/domain/cnpj'
 import { formatDateTime } from '@/domain/format'
-import { COMPANY_HEALTH_LABEL, COMPANY_STATUS_LABEL } from '@/domain/labels'
+import { COMPANY_HEALTH_FILTER_LABEL, COMPANY_STATUS_LABEL } from '@/domain/labels'
 import type { CompanyHealth, CompanyStatus } from '@/domain/types'
 import { useMonitor } from '@/hooks/queries'
 
@@ -74,7 +74,7 @@ export function CompaniesPage() {
         </Select>
         <Select value={health} onChange={(e) => resetPage(setHealth)(e.target.value as CompanyHealth | '')} aria-label="Filtrar por situação" className="w-auto">
           <option value="">Todas as situações</option>
-          {Object.entries(COMPANY_HEALTH_LABEL).map(([v, l]) => (
+          {Object.entries(COMPANY_HEALTH_FILTER_LABEL).map(([v, l]) => (
             <option key={v} value={v}>
               {l}
             </option>
@@ -133,7 +133,7 @@ export function CompaniesPage() {
                   <TD>
                     <Badge tone={o.company.status === 'ativa' ? 'ok' : o.company.status === 'inativa' ? 'neutral' : 'blue'}>{COMPANY_STATUS_LABEL[o.company.status]}</Badge>
                   </TD>
-                  <TD>{o.monitored ? <HealthBadge health={o.health} /> : <span className="text-muted">—</span>}</TD>
+                  <TD>{o.monitored ? <HealthBadge overview={o} /> : <span className="text-muted">—</span>}</TD>
                   <TD className="tabular text-right">{o.regularityIndex === null ? '—' : `${o.regularityIndex}%`}</TD>
                   <TD className="tabular whitespace-nowrap text-ink-soft">{formatDateTime(o.lastCheckedAt)}</TD>
                 </TR>

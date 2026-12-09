@@ -9,6 +9,7 @@ import { suggestLicenses, suggestSector } from './licensing-profile'
 import {
   buildAttentionList,
   buildCompanyOverviews,
+  companyHealthLabel,
   computeDashboardMetrics,
   computeSectorSummaries,
   nextExpiration,
@@ -315,6 +316,11 @@ describe('indicadores', () => {
     const ids = (sort: 'gravidade' | 'vencimento') => rankCompanies(withPending, sort).map((r) => r.overview.company.id)
     expect(ids('gravidade')).toEqual(['bad', 'pend', 'warn', 'ok'])
     expect(ids('vencimento')).toEqual(['bad', 'warn', 'ok', 'pend'])
+
+    // Mesmo grupo de gravidade, selos diferentes: só "Vencida" quando há licença vencida.
+    const label = (id: string) => companyHealthLabel(withPending.find((o) => o.company.id === id)!)
+    expect(withPending.find((o) => o.company.id === 'pend')!.health).toBe('pendencia')
+    expect([label('bad'), label('pend'), label('warn'), label('ok')]).toEqual(['Vencida', 'Pendente', 'Atenção', 'Regular'])
   })
 
   it('gera alerta de vencimento com prioridade pela faixa', () => {

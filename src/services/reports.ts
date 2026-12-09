@@ -2,12 +2,11 @@ import { describeChanges } from '@/domain/alert-rules'
 import { formatCnpj } from '@/domain/cnpj'
 import { formatDate, formatDateTime } from '@/domain/format'
 import {
-  COMPANY_HEALTH_LABEL,
   CONSULTATION_TYPE_LABEL,
   LICENSE_SITUATION_LABEL,
   LICENSE_STATUS_LABEL,
 } from '@/domain/labels'
-import { countHealth, type CompanyOverview, type EvaluatedLicense } from '@/domain/monitoring'
+import { companyHealthLabel, countHealth, type CompanyOverview, type EvaluatedLicense } from '@/domain/monitoring'
 import type { Company, LicenseChange, LicenseConsultation, LicenseType, Sector } from '@/domain/types'
 
 export type ReportId =
@@ -172,7 +171,7 @@ export function buildReport(id: ReportId, input: ReportInput): ReportTable {
             empresa: o.company.legalName,
             cnpj: formatCnpj(o.company.cnpj),
             setor: o.sector?.name ?? '—',
-            situacao: COMPANY_HEALTH_LABEL[o.health],
+            situacao: companyHealthLabel(o),
             indice: o.regularityIndex === null ? '—' : `${o.regularityIndex}%`,
             verificacao: formatDateTime(o.lastCheckedAt),
           })),

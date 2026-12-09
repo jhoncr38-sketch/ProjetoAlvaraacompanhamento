@@ -106,12 +106,13 @@ function useIsNarrow(ref: RefObject<HTMLElement | null>, breakpoint: number) {
   return narrow
 }
 
-function FilterChip({ active, onClick, children, icon }: { active: boolean; onClick: () => void; children: ReactNode; icon?: ReactNode }) {
+function FilterChip({ active, onClick, children, icon, title }: { active: boolean; onClick: () => void; children: ReactNode; icon?: ReactNode; title?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
+      title={title}
       className={cn(
         'inline-flex h-[30px] shrink-0 items-center gap-2 rounded-full border px-3.5 text-[12.5px] whitespace-nowrap transition-colors',
         active
@@ -247,7 +248,12 @@ export function SectorCompaniesPanel({
         <FilterChip active={filter === 'atencao'} onClick={() => changeFilter('atencao')} icon={<SolidStatusIcon tone="warn" glyph="alert" size={14} />}>
           Atenção ({counts.atencao})
         </FilterChip>
-        <FilterChip active={filter === 'pendencia'} onClick={() => changeFilter('pendencia')} icon={<SolidStatusIcon tone="danger" glyph="alert" size={14} />}>
+        <FilterChip
+          active={filter === 'pendencia'}
+          onClick={() => changeFilter('pendencia')}
+          icon={<SolidStatusIcon tone="danger" glyph="alert" size={14} />}
+          title="Empresas com licença vencida ou pendente"
+        >
           Vencidas ({counts.pendencia})
         </FilterChip>
       </div>
@@ -328,7 +334,7 @@ export function SectorCompaniesPanel({
                           )
                         })}
                         <TD className="px-2">
-                          <HealthBadge health={o.health} />
+                          <HealthBadge overview={o} />
                         </TD>
                         <TD className="tabular px-2.5 text-[12.5px] whitespace-nowrap text-ink-soft">
                           <NextDue next={next} pillWithin={pillWithin} />
@@ -357,7 +363,7 @@ export function SectorCompaniesPanel({
                         <span className="block text-[13.5px] font-semibold text-link">{o.company.legalName}</span>
                         <span className="tabular block text-[12px] text-ink-soft">{formatCnpj(o.company.cnpj)}</span>
                       </span>
-                      <HealthBadge health={o.health} className="shrink-0" />
+                      <HealthBadge overview={o} className="shrink-0" />
                     </span>
                     <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                       {columns.map((t) => {

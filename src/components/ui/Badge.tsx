@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { COMPANY_HEALTH_LABEL, LICENSE_STATUS_LABEL } from '@/domain/labels'
+import { LICENSE_STATUS_LABEL } from '@/domain/labels'
+import { companyHealthLabel, type CompanyOverview } from '@/domain/monitoring'
 import type { AlertPriority, CompanyHealth, CompanyStatus, IntegrationStatus, LicenseStatus } from '@/domain/types'
 import { cn } from '@/lib/cn'
 import { LICENSE_STATUS_VISUAL, SolidStatusIcon } from './StatusIcon'
@@ -32,11 +33,11 @@ export function Badge({ tone, children, className }: { tone: Tone; children: Rea
 
 const HEALTH_TONE: Record<CompanyHealth, Tone> = { regular: 'ok', atencao: 'warn', pendencia: 'danger' }
 
-/** Pílula de situação da empresa (coluna "Status" da tabela do setor). */
-export function HealthBadge({ health, className }: { health: CompanyHealth; className?: string }) {
+/** Pílula de situação da empresa (coluna "Status"): Regular, Atenção, Vencida ou Pendente. */
+export function HealthBadge({ overview, className }: { overview: Pick<CompanyOverview, 'health' | 'licenses'>; className?: string }) {
   return (
-    <Badge tone={HEALTH_TONE[health]} className={cn('w-[78px] text-[12.5px]', className)}>
-      {COMPANY_HEALTH_LABEL[health]}
+    <Badge tone={HEALTH_TONE[overview.health]} className={cn('w-[78px] text-[12.5px]', className)}>
+      {companyHealthLabel(overview)}
     </Badge>
   )
 }

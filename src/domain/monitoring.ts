@@ -1,4 +1,5 @@
 import { evaluateCompanyHealth } from './company-health'
+import { COMPANY_HEALTH_LABEL } from './labels'
 import { resolveLicenseStatus, type LicenseEvaluation } from './license-status'
 import { calculateRegularityIndex } from './regularity'
 import type {
@@ -136,6 +137,15 @@ export function countHealth(overviews: readonly CompanyOverview[]): HealthCounts
   const counts: HealthCounts = { total: overviews.length, regular: 0, atencao: 0, pendencia: 0 }
   for (const o of overviews) counts[o.health] += 1
   return counts
+}
+
+/**
+ * Selo da empresa. O grupo `pendencia` (filtros, contagens, ordenação) reúne licenças vencidas
+ * e pendentes; no selo, "Vencida" só aparece quando há licença de fato vencida.
+ */
+export function companyHealthLabel(overview: Pick<CompanyOverview, 'health' | 'licenses'>): string {
+  if (overview.health === 'pendencia' && !overview.licenses.some((e) => e.evaluation.status === 'vencida')) return 'Pendente'
+  return COMPANY_HEALTH_LABEL[overview.health]
 }
 
 export interface NextExpiration {
