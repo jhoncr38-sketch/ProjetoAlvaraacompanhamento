@@ -94,7 +94,7 @@ export function SuggestInput({
                     e.preventDefault()
                     choose(option.key)
                   }}
-                  className={cn('cursor-pointer px-3 py-1.5', i === index && 'bg-[#eef5fe]')}
+                  className={cn('cursor-pointer px-3 py-1.5', i === index && 'bg-primary-soft')}
                 >
                   <span className="block truncate text-[13px] text-ink">{option.title}</span>
                   {option.subtitle && <span className="block truncate text-[11.5px] text-muted">{option.subtitle}</span>}

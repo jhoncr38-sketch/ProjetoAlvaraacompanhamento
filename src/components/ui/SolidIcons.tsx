@@ -32,3 +32,37 @@ export function SolidFactoryIcon({ className }: IconProps) {
     </svg>
   )
 }
+
+/** Pata clássica (4 dedos + almofada) do setor Pet Shop. */
+export function SolidPawIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={cn('size-6', className)} aria-hidden>
+      <ellipse cx="5.5" cy="10" rx="2.1" ry="2.6" />
+      <ellipse cx="9.6" cy="5.6" rx="2.1" ry="2.7" />
+      <ellipse cx="14.4" cy="5.6" rx="2.1" ry="2.7" />
+      <ellipse cx="18.5" cy="10" rx="2.1" ry="2.6" />
+      <ellipse cx="12" cy="16.4" rx="5.4" ry="4.6" />
+    </svg>
+  )
+}
+
+/** "!" dos ícones de Atenção/Vencida, com o mesmo traço do check do Regular. */
+export function ExclamationGlyph({ size, className }: { size: number; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={3.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M12 5v9" />
+      <path d="M12 19h.01" />
+    </svg>
+  )
+}

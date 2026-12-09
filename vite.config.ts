@@ -62,7 +62,7 @@ export default defineConfig({
         description: 'Monitoramento de licenças, alvarás e registros das empresas atendidas pelo escritório.',
         lang: 'pt-BR',
         theme_color: '#0b2340',
-        background_color: '#e9f1fb',
+        background_color: '#f3f5f8',
         display: 'standalone',
         start_url: '/',
         icons: [

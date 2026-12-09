@@ -50,7 +50,7 @@ export function ReportsPage() {
                   type="button"
                   onClick={() => setReportId(r.id)}
                   aria-current={r.id === reportId || undefined}
-                  className={cn('w-full rounded-lg px-3 py-2 text-left transition-colors', r.id === reportId ? 'bg-primary-soft' : 'hover:bg-[#f3f7fc]')}
+                  className={cn('w-full rounded-lg px-3 py-2 text-left transition-colors', r.id === reportId ? 'bg-primary-soft' : 'hover:bg-hover')}
                 >
                   <span className={cn('block text-[13px] font-semibold', r.id === reportId ? 'text-primary' : 'text-ink')}>{r.title}</span>
                   <span className="block text-[11.5px] text-muted">{r.description}</span>

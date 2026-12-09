@@ -1,6 +1,7 @@
 import { Check, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { CompanyHealth, LicenseStatus } from '@/domain/types'
 import { cn } from '@/lib/cn'
+import { ExclamationGlyph } from './SolidIcons'
 
 type Glyph = 'check' | 'alert' | 'refresh' | 'question' | 'minus' | 'plus'
 type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral' | 'blue'
@@ -14,7 +15,7 @@ const TONE_BG: Record<Tone, string> = {
   blue: 'bg-primary',
 }
 
-/** Círculo sólido com glifo branco — o padrão de ícone de situação da referência. */
+/** Círculo sólido com glifo branco (≈62% do círculo) — o padrão de ícone de situação. */
 export function SolidStatusIcon({ tone, glyph, size = 16, className, label }: {
   tone: Tone
   glyph: Glyph
@@ -33,11 +34,7 @@ export function SolidStatusIcon({ tone, glyph, size = 16, className, label }: {
       style={{ width: size, height: size }}
     >
       {glyph === 'check' && <Check style={{ width: inner, height: inner }} strokeWidth={3.4} />}
-      {glyph === 'alert' && (
-        <span className="font-black leading-none" style={{ fontSize: Math.round(size * 0.72) }}>
-          !
-        </span>
-      )}
+      {glyph === 'alert' && <ExclamationGlyph size={inner} />}
       {glyph === 'refresh' && <RefreshCw style={{ width: inner, height: inner }} strokeWidth={3} />}
       {glyph === 'question' && (
         <span className="font-black leading-none" style={{ fontSize: Math.round(size * 0.66) }}>

@@ -1,8 +1,11 @@
 @import "tailwindcss";
 
-/* Paleta extraída da referência aprovada (docs/referencia/layout-aprovado.png). */
+/*
+ * Tokens do Dashboard v3 (design_handoff_dashboard_v3).
+ * Um único azul (#1f5fd1), fundo neutro, cards com borda fina e sombra leve.
+ */
 @theme {
-  --font-sans: "Roboto", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
 
   --color-navy-950: #071a31;
   --color-navy-900: #0b2340;
@@ -13,18 +16,22 @@
 
   --color-ink: #0a1a33;
   --color-ink-soft: #364152;
+  --color-ink-muted: #4b5565;
   --color-muted: #6b7686;
   --color-line: #e3e9f2;
   --color-line-soft: #edf1f7;
-  --color-canvas: #e9f1fb;
+  --color-card-line: #e4e8ee;
+  --color-canvas: #f3f5f8;
   --color-table-head: #eff3f8;
+  --color-hover: #f6f8fc;
 
-  --color-primary: #0c6cf0;
-  --color-primary-hover: #0a5fd6;
-  --color-primary-strong: #0c60c0;
-  --color-primary-soft: #dceafc;
-  --color-primary-line: #a9cbf6;
-  --color-link: #1a73e8;
+  --color-primary: #1f5fd1;
+  --color-primary-hover: #194fb0;
+  --color-primary-strong: #1f5fd1;
+  --color-primary-soft: #e9effb;
+  --color-primary-soft-hover: #dbe5f8;
+  --color-primary-line: #b9cdf0;
+  --color-link: #1f5fd1;
 
   --color-sector-orange: #f06a1e;
   --color-sector-green: #129c5a;
@@ -46,7 +53,7 @@
   --color-info: #7c4dff;
   --color-info-soft: #ece5ff;
 
-  --shadow-card: 0 1px 2px rgb(15 45 82 / 0.04), 0 4px 14px rgb(15 45 82 / 0.06);
+  --shadow-card: 0 1px 3px rgb(15 45 82 / 0.05);
   --shadow-pop: 0 10px 30px rgb(15 45 82 / 0.18);
 }
 
@@ -73,10 +80,28 @@
   }
 }
 
+/* Título de seção: "ATENÇÃO HOJE", "HISTÓRICO DE CONSULTAS". */
+@utility section-title {
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
 @layer utilities {
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  }
+
+  /* Rola com o mouse/toque, sem barra visível. */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 
   .tabular {

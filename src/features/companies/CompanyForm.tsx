@@ -155,7 +155,7 @@ export function CompanyForm({
         </Field>
         <div className="flex items-end sm:col-span-3">
           {sectorSuggestion && sectorSuggestion.sectorId !== sectorId && (
-            <p className="flex flex-wrap items-center gap-2 rounded-lg bg-[#f3f7fc] px-3 py-2 text-[12px] text-ink-soft">
+            <p className="flex flex-wrap items-center gap-2 rounded-lg bg-hover px-3 py-2 text-[12px] text-ink-soft">
               <Sparkles className="size-4 text-primary" aria-hidden />
               CNAE {formatCnae(sectorSuggestion.cnaeCode)} sugere <strong>{catalog.sectors.find((s) => s.id === sectorSuggestion.sectorId)?.name}</strong>
               <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setValue('sectorId', sectorSuggestion.sectorId, { shouldDirty: true, shouldValidate: true })}>

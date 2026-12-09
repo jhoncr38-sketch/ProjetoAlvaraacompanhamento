@@ -6,17 +6,17 @@ type Variant = 'primary' | 'secondary' | 'soft' | 'ghost' | 'danger'
 type Size = 'xs' | 'sm' | 'md'
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-primary text-white hover:bg-primary-hover shadow-[0_1px_2px_rgb(12_108_240/0.25)]',
-  secondary: 'bg-white text-ink border border-[#d9e1ec] hover:bg-[#f5f8fc]',
-  soft: 'bg-primary-soft text-primary border border-primary-line hover:bg-[#cfe2fb]',
+  primary: 'bg-primary text-white hover:bg-primary-hover shadow-[0_1px_2px_rgb(31_95_209/0.25)]',
+  secondary: 'bg-white text-ink border border-[#d9e1ec] hover:bg-hover',
+  soft: 'bg-primary-soft text-primary border border-primary-line hover:bg-primary-soft-hover',
   ghost: 'text-ink-soft hover:bg-[#eef3f9]',
   danger: 'bg-danger-ink text-white hover:bg-[#c50d24]',
 }
 
 const SIZES: Record<Size, string> = {
-  xs: 'h-6 px-2 text-[11px] gap-1 rounded-md',
-  sm: 'h-[30px] px-3 text-[12.5px] gap-1.5 rounded-md',
-  md: 'h-[34px] px-3.5 text-[13px] gap-2 rounded-md',
+  xs: 'h-6 px-2 text-[11px] gap-1 rounded-lg',
+  sm: 'h-[30px] px-3 text-[12.5px] gap-1.5 rounded-lg',
+  md: 'h-[34px] px-3.5 text-[13px] gap-2 rounded-lg',
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

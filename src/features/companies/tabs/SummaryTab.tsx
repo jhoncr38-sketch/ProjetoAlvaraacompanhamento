@@ -44,14 +44,14 @@ export function SummaryTab({
   return (
     <div className="flex flex-col">
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="flex h-[86px] items-center gap-4 rounded-xl border border-line px-3">
-          <ProgressRing value={overview.regularityIndex} />
+        <div className="flex h-[78px] items-center gap-3 rounded-xl border border-line px-3">
+          <ProgressRing value={overview.regularityIndex} size={62} stroke={7} />
           <div className="min-w-0">
             <p className="text-[12px] font-bold text-ink">Índice de Regularidade</p>
-            <p className="mt-2 text-[11.5px] text-ink-soft">Regularidade geral da empresa</p>
+            <p className="mt-1.5 truncate text-[11px] text-ink-soft">Regularidade geral da empresa</p>
           </div>
         </div>
-        <div className="flex h-[86px] items-center gap-3.5 rounded-xl border border-line px-3">
+        <div className="flex h-[78px] items-center gap-3 rounded-xl border border-line px-3">
           <IconTile className="size-[42px] bg-[#e3eefc]">
             <CalendarDays className="size-[22px] text-primary" strokeWidth={2.2} />
           </IconTile>
@@ -60,7 +60,7 @@ export function SummaryTab({
             <p className="tabular text-[13.5px] font-bold text-ink">
               {overview.lastCheckedAt ? formatDateTime(overview.lastCheckedAt).replace(' ', ' às ') : 'Nenhuma consulta'}
             </p>
-            <Button size="xs" className="mt-1 h-[26px] w-full text-[11.5px]" icon={<RefreshCw className="size-3.5" strokeWidth={2.6} />} onClick={onConsultAll}>
+            <Button size="xs" className="mt-1 h-7 w-full gap-1.5 text-[11.5px]" icon={<RefreshCw className="size-[13px]" strokeWidth={2.6} />} onClick={onConsultAll}>
               Consultar todas as licenças
             </Button>
           </div>
@@ -97,14 +97,14 @@ export function SummaryTab({
                   <TD className="border-l border-line-soft leading-[1.22]">{na ? '—' : providerLabel(catalog, e.license.providerCode)}</TD>
                   <TD className="border-l border-line-soft">
                     {na ? (
-                      <span className="inline-flex h-6 w-[78px] items-center justify-center rounded-md bg-[#eef1f5] text-muted" aria-label="Não aplicável">
+                      <span className="inline-flex h-6 w-20 items-center justify-center rounded-lg bg-[#eef1f5] text-muted" aria-label="Não aplicável">
                         —
                       </span>
                     ) : (
                       <Button
                         size="xs"
                         variant="soft"
-                        className="w-[78px]"
+                        className="w-20"
                         icon={<RotateCw className="size-3" strokeWidth={2.8} />}
                         onClick={() => onConsult(e.license)}
                         disabled={!can('consultation:create')}
@@ -122,7 +122,7 @@ export function SummaryTab({
       </TableFrame>
 
       <div className="mt-2.5 flex items-baseline justify-between">
-        <h3 className="text-[14.5px] font-bold text-ink">Histórico de Consultas</h3>
+        <h3 className="section-title">Histórico de Consultas</h3>
         <button type="button" onClick={onShowHistory} className="text-[12.5px] text-link hover:underline">
           Ver todas
         </button>

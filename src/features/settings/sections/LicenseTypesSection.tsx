@@ -195,11 +195,11 @@ function LicenseTypeModal({ draft, catalog, onClose }: { draft: Draft; catalog: 
           )}
         </Field>
         <label className="flex items-center gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={current.hasExpiration} onChange={(e) => set('hasExpiration', e.target.checked)} className="size-4 accent-[#0c6cf0]" />
+          <input type="checkbox" checked={current.hasExpiration} onChange={(e) => set('hasExpiration', e.target.checked)} className="size-4 accent-[#1f5fd1]" />
           Possui data de validade
         </label>
         <label className="flex items-center gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={current.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#0c6cf0]" />
+          <input type="checkbox" checked={current.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#1f5fd1]" />
           Ativa (disponível para monitorar)
         </label>
         {error && (

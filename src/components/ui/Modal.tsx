@@ -91,7 +91,7 @@ export function Modal({
             </h2>
             {description && <p className="mt-0.5 text-[12.5px] text-muted">{description}</p>}
           </div>
-          <button type="button" onClick={onClose} className="rounded-md p-1 text-muted hover:bg-[#eef3f9] hover:text-ink" aria-label="Fechar" data-autofocus-skip>
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-muted hover:bg-[#eef3f9] hover:text-ink" aria-label="Fechar" data-autofocus-skip>
             <X className="size-5" />
           </button>
         </div>

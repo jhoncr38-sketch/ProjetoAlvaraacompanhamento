@@ -13,14 +13,14 @@ function pages(current: number, total: number): (number | '…')[] {
   return out
 }
 
-const BTN = 'grid size-[30px] place-items-center rounded-md border text-[12.5px] transition-colors'
+const BTN = 'grid size-[30px] place-items-center rounded-lg border text-[12.5px] transition-colors'
 
 export function Pagination({ page, totalPages, onChange }: { page: number; totalPages: number; onChange: (page: number) => void }) {
   if (totalPages <= 1) return null
   return (
     <nav aria-label="Paginação" className="flex items-center gap-1.5">
       {page > 1 && (
-        <button type="button" className={cn(BTN, 'border-[#dde4ee] bg-white text-ink hover:bg-[#f3f7fc]')} onClick={() => onChange(page - 1)} aria-label="Página anterior">
+        <button type="button" className={cn(BTN, 'border-[#dde4ee] bg-white text-ink hover:bg-hover')} onClick={() => onChange(page - 1)} aria-label="Página anterior">
           <ChevronLeft className="size-4" />
         </button>
       )}
@@ -36,8 +36,8 @@ export function Pagination({ page, totalPages, onChange }: { page: number; total
             className={cn(
               BTN,
               p === page
-                ? 'border-primary bg-primary font-semibold text-white shadow-[0_2px_6px_rgb(12_108_240/0.35)]'
-                : 'border-[#dde4ee] bg-white text-ink hover:bg-[#f3f7fc]',
+                ? 'border-primary bg-primary font-semibold text-white shadow-[0_2px_6px_rgb(31_95_209/0.3)]'
+                : 'border-[#dde4ee] bg-white text-ink hover:bg-hover',
             )}
           >
             {p}
@@ -45,7 +45,7 @@ export function Pagination({ page, totalPages, onChange }: { page: number; total
         ),
       )}
       {page < totalPages && (
-        <button type="button" className={cn(BTN, 'border-[#dde4ee] bg-white text-ink hover:bg-[#f3f7fc]')} onClick={() => onChange(page + 1)} aria-label="Próxima página">
+        <button type="button" className={cn(BTN, 'border-[#dde4ee] bg-white text-ink hover:bg-hover')} onClick={() => onChange(page + 1)} aria-label="Próxima página">
           <ChevronRight className="size-4" />
         </button>
       )}

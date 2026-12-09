@@ -138,6 +138,54 @@ export function countHealth(overviews: readonly CompanyOverview[]): HealthCounts
   return counts
 }
 
+export interface NextExpiration {
+  date: ISODate
+  /** Negativo quando já venceu. */
+  daysRemaining: number
+  licenseName: string
+}
+
+/** Menor vencimento entre as licenças aplicáveis da empresa (coluna "Próx. venc."). */
+export function nextExpiration(overview: Pick<CompanyOverview, 'licenses'>): NextExpiration | null {
+  let next: NextExpiration | null = null
+  for (const e of overview.licenses) {
+    const { expiresAt } = e.license
+    const days = e.evaluation.daysRemaining
+    if (e.license.applicability !== 'aplicavel' || !expiresAt || days === null) continue
+    if (!next || expiresAt < next.date) next = { date: expiresAt, daysRemaining: days, licenseName: e.type.name }
+  }
+  return next
+}
+
+export type CompanySort = 'gravidade' | 'vencimento'
+
+const HEALTH_RANK: Record<CompanyHealth, number> = { pendencia: 0, atencao: 1, regular: 2 }
+
+export interface RankedCompany {
+  overview: CompanyOverview
+  next: NextExpiration | null
+}
+
+/**
+ * Ordem da tabela do setor.
+ * - `gravidade`: Vencida → Atenção → Regular; em cada grupo, o vencimento mais próximo primeiro.
+ * - `vencimento`: só pela data do próximo vencimento.
+ * Empresas sem vencimento ficam no fim do grupo; empate desfeito pelo nome.
+ */
+export function rankCompanies(overviews: readonly CompanyOverview[], sort: CompanySort): RankedCompany[] {
+  const byDue = (a: RankedCompany, b: RankedCompany) =>
+    (a.next?.daysRemaining ?? Number.MAX_SAFE_INTEGER) - (b.next?.daysRemaining ?? Number.MAX_SAFE_INTEGER)
+  const byName = (a: RankedCompany, b: RankedCompany) =>
+    a.overview.company.legalName.localeCompare(b.overview.company.legalName, 'pt-BR')
+  return overviews
+    .map((overview) => ({ overview, next: nextExpiration(overview) }))
+    .sort((a, b) =>
+      sort === 'vencimento'
+        ? byDue(a, b) || byName(a, b)
+        : HEALTH_RANK[a.overview.health] - HEALTH_RANK[b.overview.health] || byDue(a, b) || byName(a, b),
+    )
+}
+
 export interface SectorSummary extends HealthCounts {
   sector: Sector
 }
@@ -195,21 +243,21 @@ function describe(e: EvaluatedLicense): AttentionDescription | null {
   switch (evaluation.status) {
     case 'vencida':
       return {
-        message: days !== null && days < 0 ? `${short}: vencida há ${plural(-days, 'dia', 'dias')}` : `${short}: vencida`,
+        message: days !== null && days < 0 ? `${short} vencida há ${plural(-days, 'dia', 'dias')}` : `${short} vencida`,
         tone: 'danger',
         rank: 0,
         daysRemaining: days,
       }
     case 'pendente':
-      return { message: `${short}: pendente de regularização`, tone: 'danger', rank: 2, daysRemaining: days }
+      return { message: `${short} pendente de regularização`, tone: 'danger', rank: 2, daysRemaining: days }
     case 'atencao': {
       const rank = LEVEL_RANK[evaluation.level] ?? 6
       return { message: expirationMessage(short, days ?? 0), tone: rank <= 3 ? 'orange' : 'yellow', rank, daysRemaining: days }
     }
     case 'em_renovacao':
-      return { message: `${short}: renovação em andamento`, tone: 'yellow', rank: 5, daysRemaining: days }
+      return { message: `${short} em renovação`, tone: 'yellow', rank: 5, daysRemaining: days }
     case 'em_analise':
-      return { message: `${short}: aplicabilidade em análise`, tone: 'yellow', rank: 7, daysRemaining: days }
+      return { message: `${short} com aplicabilidade em análise`, tone: 'yellow', rank: 7, daysRemaining: days }
     default:
       return null
   }

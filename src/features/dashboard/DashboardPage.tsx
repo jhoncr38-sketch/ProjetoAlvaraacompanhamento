@@ -8,7 +8,7 @@ import { useMonitor } from '@/hooks/queries'
 import { MonitorWorkspace } from '../sectors/MonitorWorkspace'
 import { AttentionToday } from './AttentionToday'
 import { KpiCards } from './KpiCards'
-import { SectorCards } from './SectorCards'
+import { SECTOR_GRID, SectorCards, sectorGridStyle } from './SectorCards'
 
 export function DashboardPage() {
   usePageMeta(brand.moduleName, 'Acompanhe a regularidade das empresas por setor')
@@ -25,13 +25,15 @@ export function DashboardPage() {
   if (error) return <ErrorState error={error} onRetry={refetch} />
 
   return (
-    <div className="flex flex-col gap-4 pt-[2px]">
+    <div className="flex flex-col gap-[14px] pt-[2px]">
       <KpiCards metrics={metrics} />
 
+      {overviews ? <AttentionToday items={attention} /> : <Skeleton className="h-[104px] rounded-xl" />}
+
       {summaries.length === 0 ? (
-        <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className={SECTOR_GRID} style={sectorGridStyle(5)}>
           {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-[255px] rounded-xl" />
+            <Skeleton key={i} className="h-[256px] rounded-xl" />
           ))}
         </div>
       ) : (
@@ -56,14 +58,12 @@ export function DashboardPage() {
             onSelectCompany={(id) => setParams({ setor: sector.slug, empresa: id }, { replace: true })}
           />
         ) : (
-          <div className="grid grid-cols-1 gap-[10px] min-[1440px]:grid-cols-[minmax(0,1.33fr)_minmax(0,1fr)]">
-            <Skeleton className="h-[568px] rounded-xl" />
-            <Skeleton className="h-[568px] rounded-xl" />
+          <div className="flex flex-wrap gap-[10px]">
+            <Skeleton className="h-[568px] min-w-0 flex-[1.33_1_680px] rounded-xl" />
+            <Skeleton className="h-[568px] min-w-0 flex-[1_1_512px] rounded-xl" />
           </div>
         )}
       </div>
-
-      {overviews && <AttentionToday items={attention} />}
     </div>
   )
 }

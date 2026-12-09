@@ -4,7 +4,7 @@ import type { AlertPriority, CompanyHealth, CompanyStatus, IntegrationStatus, Li
 import { cn } from '@/lib/cn'
 import { LICENSE_STATUS_VISUAL, SolidStatusIcon } from './StatusIcon'
 
-type Tone = 'ok' | 'warn' | 'danger' | 'neutral' | 'info' | 'blue' | 'solidOk'
+type Tone = 'ok' | 'warn' | 'danger' | 'neutral' | 'info' | 'blue' | 'active'
 
 const TONES: Record<Tone, string> = {
   ok: 'bg-ok-soft text-ok-ink',
@@ -13,14 +13,14 @@ const TONES: Record<Tone, string> = {
   neutral: 'bg-neutral-soft text-ink-soft',
   info: 'bg-info-soft text-info',
   blue: 'bg-primary-soft text-primary',
-  solidOk: 'bg-[#10a872] text-white',
+  active: 'bg-[#e3f4ea] text-ok-ink',
 }
 
 export function Badge({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) {
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center justify-center rounded-md px-2 text-[12px] leading-none font-semibold whitespace-nowrap',
+        'inline-flex h-5 items-center justify-center rounded-lg px-2 text-[12px] leading-none font-semibold whitespace-nowrap',
         TONES[tone],
         className,
       )}
@@ -67,10 +67,12 @@ export function LicenseStatusLabel({ status, title, className }: { status: Licen
   )
 }
 
+const COMPANY_STATUS_BADGE = 'h-6 px-2.5 text-[11.5px] font-bold tracking-[0.025em]'
+
 export function CompanyStatusBadge({ status }: { status: CompanyStatus }) {
-  if (status === 'ativa') return <Badge tone="solidOk" className="h-6 px-2.5 text-[11.5px] font-bold tracking-wide">ATIVA</Badge>
-  if (status === 'inativa') return <Badge tone="neutral" className="h-6 px-2.5 text-[11.5px] font-bold tracking-wide">INATIVA</Badge>
-  return <Badge tone="blue" className="h-6 px-2.5 text-[11.5px] font-bold tracking-wide">EM IMPLANTAÇÃO</Badge>
+  if (status === 'ativa') return <Badge tone="active" className={COMPANY_STATUS_BADGE}>ATIVA</Badge>
+  if (status === 'inativa') return <Badge tone="neutral" className={COMPANY_STATUS_BADGE}>INATIVA</Badge>
+  return <Badge tone="blue" className={COMPANY_STATUS_BADGE}>EM IMPLANTAÇÃO</Badge>
 }
 
 const PRIORITY_TONE: Record<AlertPriority, Tone> = { baixa: 'neutral', media: 'warn', alta: 'danger', critica: 'danger' }

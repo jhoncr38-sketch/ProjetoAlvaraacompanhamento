@@ -57,7 +57,7 @@ export function NotificationBell() {
                 <li key={a.id}>
                   <button
                     type="button"
-                    className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-[#f3f7fc]"
+                    className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-hover"
                     onClick={async () => {
                       close()
                       navigate(`/empresas/${a.companyId}${a.companyLicenseId ? `?licenca=${a.companyLicenseId}` : ''}`)
@@ -78,7 +78,7 @@ export function NotificationBell() {
               ))}
             </ul>
           )}
-          <Link to="/alertas" onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-[12.5px] font-semibold text-primary hover:bg-[#f3f7fc]">
+          <Link to="/alertas" onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-[12.5px] font-semibold text-primary hover:bg-hover">
             Abrir Central de Alertas
           </Link>
         </div>

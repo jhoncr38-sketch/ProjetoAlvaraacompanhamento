@@ -116,7 +116,7 @@ export function CompaniesPage() {
             </THead>
             <tbody>
               {rows.map((o) => (
-                <TR key={o.company.id} className="h-[38px] hover:bg-[#f7faff]">
+                <TR key={o.company.id} className="h-[38px] hover:bg-hover">
                   <TD>
                     <Link to={`/empresas/${o.company.id}`} className="text-link hover:underline">
                       {o.company.legalName}

@@ -29,7 +29,7 @@ export function RunResultBadge({ run }: { run: Pick<SimulationRunSummary, 'overa
   const classified = run.overallStatus === 'classificada' && run.classificationName
   const tone = classified ? (run.classificationTone ?? 'gray') : STATUS_TONE[run.overallStatus === 'classificada' ? 'necessita_analise' : run.overallStatus]
   const label = classified ? run.classificationName : STATUS_LABEL[run.overallStatus === 'classificada' ? 'necessita_analise' : run.overallStatus]
-  return <span className={cn('inline-flex h-[22px] items-center rounded-md px-2 text-[12px] font-bold whitespace-nowrap', TONE[tone].soft, TONE[tone].text)}>{label}</span>
+  return <span className={cn('inline-flex h-[22px] items-center rounded-lg px-2 text-[12px] font-bold whitespace-nowrap', TONE[tone].soft, TONE[tone].text)}>{label}</span>
 }
 
 export function SimulationHistoryPage() {
@@ -100,7 +100,7 @@ export function SimulationHistoryPage() {
               </THead>
               <tbody>
                 {pageRows.map((r) => (
-                  <TR key={r.id} className="h-[38px] hover:bg-[#f7faff]">
+                  <TR key={r.id} className="h-[38px] hover:bg-hover">
                     <TD className="tabular font-semibold text-ink">{r.number}</TD>
                     <TD className="tabular whitespace-nowrap">{formatDateTime(r.createdAt)}</TD>
                     <TD className="whitespace-nowrap">{r.userName}</TD>
@@ -133,7 +133,7 @@ export function SimulationHistoryPage() {
                     <TD className="text-center">
                       <Link
                         to={`/simulacao/${r.id}`}
-                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-semibold text-primary hover:bg-primary-soft"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-primary hover:bg-primary-soft"
                         aria-label={`Ver simulação nº ${r.number}`}
                       >
                         <Eye className="size-4" aria-hidden /> Ver

@@ -219,7 +219,7 @@ export function NormsTab({ base, catalog, readOnly }: { base: RuleBase; catalog:
 function Check({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <label className="flex items-start gap-2 text-[13px] text-ink sm:col-span-2">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 accent-[#0c6cf0]" />
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 accent-[#1f5fd1]" />
       <span>
         {label}
         {hint && <span className="block text-[11.5px] text-muted">{hint}</span>}
@@ -561,7 +561,7 @@ function AnnexesModal({ base, legislation, readOnly, onClose }: { base: RuleBase
             {(p) => <Input {...p} type="number" min={0} value={form.sortOrder} onChange={(e) => set('sortOrder', Number(e.target.value) || 0)} />}
           </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-[13px] text-ink">
-            <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#0c6cf0]" /> Ativo
+            <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#1f5fd1]" /> Ativo
           </label>
           <Field label="Descrição" className="sm:col-span-4">
             {(p) => <Textarea {...p} className="min-h-[52px]" value={form.description ?? ''} onChange={(e) => set('description', e.target.value || null)} />}

@@ -28,7 +28,7 @@ export function ProgressRing({ value, size = 66, stroke = 7, className }: { valu
           className="transition-[stroke-dashoffset] duration-700"
         />
       </svg>
-      <span className="absolute inset-0 grid place-items-center text-[19px] font-bold text-ink">
+      <span className="absolute inset-0 grid place-items-center font-bold text-ink" style={{ fontSize: Math.round(size * 0.29) }}>
         {value === null ? '—' : `${pct}%`}
       </span>
     </div>

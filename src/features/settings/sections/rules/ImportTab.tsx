@@ -60,7 +60,7 @@ function Stepper({ current }: { current: number }) {
           <span
             aria-current={i === current ? 'step' : undefined}
             className={cn(
-              'inline-flex h-7 items-center rounded-md px-2.5 text-[11.5px] font-bold tracking-wide uppercase',
+              'inline-flex h-7 items-center rounded-lg px-2.5 text-[11.5px] font-bold tracking-wide uppercase',
               i < current ? 'bg-ok-soft text-ok-ink' : i === current ? 'bg-primary text-white' : 'bg-neutral-soft text-muted',
             )}
           >
@@ -427,7 +427,7 @@ export function ImportTab({ base, catalog, readOnly }: { base: RuleBase; catalog
                   {(p) => <Input {...p} type="url" value={draft.sourceUrl} onChange={(e) => set({ sourceUrl: e.target.value })} disabled={readOnly} placeholder="https://" />}
                 </Field>
                 <label className="flex items-start gap-2 text-[12.5px] text-ink sm:col-span-2">
-                  <input type="checkbox" className="mt-0.5 size-4 accent-[#0c6cf0]" checked={highestRisk} onChange={(e) => set({ highestRisk: e.target.checked })} disabled={readOnly} />
+                  <input type="checkbox" className="mt-0.5 size-4 accent-[#1f5fd1]" checked={highestRisk} onChange={(e) => set({ highestRisk: e.target.checked })} disabled={readOnly} />
                   <span>
                     A norma determina que a atividade de maior risco define o enquadramento
                     <span className="block text-[11.5px] text-muted">Marque somente se constar no texto legal. Padrão: igual à versão anterior.</span>
@@ -478,7 +478,7 @@ export function ImportTab({ base, catalog, readOnly }: { base: RuleBase; catalog
                 type="file"
                 accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 disabled={readOnly || reading}
-                className="py-1.5 text-[12px] file:mr-3 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-primary"
+                className="py-1.5 text-[12px] file:mr-3 file:rounded-lg file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-primary"
                 onChange={(e) => void onFile(e.target.files?.[0])}
               />
             </label>

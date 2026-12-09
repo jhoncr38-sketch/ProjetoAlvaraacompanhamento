@@ -22,9 +22,9 @@ export function BrandLogo({ className }: { className?: string }) {
 /** Mascote JR com balão de fala (texto em HTML para ficar nítido e acessível). */
 export function Mascot({ className }: { className?: string }) {
   return (
-    <div className={cn('relative h-[212px] w-full select-none', className)}>
-      <img src={brand.mascotUrl} alt="" aria-hidden className="absolute bottom-0 left-0 h-[209px] w-[114px] object-contain" />
-      <p className="absolute right-[13px] bottom-[34px] w-[100px] rounded-xl border border-[#1f4c8a] bg-[#0d2f5c]/90 px-3 py-2.5 text-[12.5px] leading-[1.42] text-white shadow-[0_6px_18px_rgb(0_0_0/0.25)]">
+    <div className={cn('relative h-[150px] w-full select-none', className)}>
+      <img src={brand.mascotUrl} alt="" aria-hidden className="absolute bottom-0 left-0 h-[148px] w-[82px] object-contain" />
+      <p className="absolute right-[10px] bottom-[26px] w-[104px] rounded-xl border border-[#1f4c8a] bg-[#0d2f5c]/90 px-2.5 py-2 text-[11.5px] leading-[1.4] text-white shadow-[0_6px_18px_rgb(0_0_0/0.25)]">
         {brand.mascotMessage}
       </p>
     </div>

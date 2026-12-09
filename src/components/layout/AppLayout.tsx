@@ -12,15 +12,16 @@ import { UserMenu } from './UserMenu'
 function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { title, subtitle } = usePageMetaValue()
   return (
-    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-3 pb-2 lg:flex-nowrap lg:pt-[11px]">
-      <button type="button" onClick={onOpenMenu} className="-ml-1 rounded-md p-1.5 text-ink hover:bg-white/70 lg:hidden" aria-label="Abrir menu">
+    // Fluido: em telas estreitas a busca e o usuário descem para a linha de baixo.
+    <header className="flex min-h-[72px] flex-wrap items-center gap-x-4 gap-y-2 py-2 lg:pl-3">
+      <button type="button" onClick={onOpenMenu} className="-ml-1 rounded-lg p-1.5 text-ink hover:bg-white/70 lg:hidden" aria-label="Abrir menu">
         <Menu className="size-6" />
       </button>
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[21px] leading-tight font-bold tracking-[-0.01em] text-ink sm:text-[26px]">{title}</h1>
-        {subtitle && <p className="truncate text-[12.5px] text-ink-soft sm:text-[13px]">{subtitle}</p>}
+      <div className="min-w-0 flex-[1_1_240px] sm:flex-[1_1_360px]">
+        <h1 className="truncate text-[21px] leading-[1.15] font-extrabold tracking-[-0.02em] text-ink sm:text-[28px]">{title}</h1>
+        {subtitle && <p className="mt-px truncate text-[12.5px] text-ink-soft sm:text-[13px]">{subtitle}</p>}
       </div>
-      <GlobalSearch className="order-last w-full md:order-none md:mr-5 md:w-[304px]" />
+      <GlobalSearch className="order-last w-full md:order-none md:mr-5 md:w-[304px] md:shrink-0" />
       <div className="flex items-center gap-3 sm:gap-6">
         <NotificationBell />
         <UserMenu />
@@ -41,7 +42,7 @@ export function AppLayout() {
             Modo demonstração — dados fictícios salvos apenas neste navegador.
           </p>
         )}
-        <main className="flex-1 px-4 pb-6 lg:pr-3.5 lg:pl-5">
+        <main className="flex-1 px-4 pb-5 lg:pr-3.5 lg:pl-5">
           <Topbar onOpenMenu={() => setMenuOpen(true)} />
           <Suspense fallback={<LoadingState />}>
             <Outlet />

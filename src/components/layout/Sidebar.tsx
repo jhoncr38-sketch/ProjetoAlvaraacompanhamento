@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router'
-import { Mascot, BrandLogo } from '@/components/brand/Brand'
+import { Mascot } from '@/components/brand/Brand'
 import { SECTOR_ICONS } from '@/config/sector-theme'
 import type { SectorIcon } from '@/domain/types'
 import { useCatalog } from '@/hooks/queries'
@@ -66,7 +66,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         >
           <MonitorIcon />
           <span className="flex-1 truncate text-left">Monitor de Licenças</span>
-          {monitorOpen ? <ChevronUp className="-ml-2.5 size-4 shrink-0" /> : <ChevronDown className="-ml-2.5 size-4 shrink-0" />}
+          {monitorOpen ? <ChevronUp className="-ml-3 size-[15px] shrink-0" /> : <ChevronDown className="-ml-3 size-[15px] shrink-0" />}
         </button>
         {monitorOpen && (
           <ul id="submenu-monitor" className="mt-0.5 mb-1 flex flex-col gap-[2px]">
@@ -114,10 +114,11 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <div className="absolute inset-0 bg-navy-950/55" onClick={onClose} />
           <aside className="absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] flex-col bg-navy-900 shadow-pop">
-            <button type="button" onClick={onClose} className="absolute top-3 right-3 rounded-md p-1.5 text-white/80 hover:bg-white/10" aria-label="Fechar menu">
+            <button type="button" onClick={onClose} className="absolute top-3 right-3 rounded-lg p-1.5 text-white/80 hover:bg-white/10" aria-label="Fechar menu">
               <X className="size-5" />
             </button>
-            <SidebarContent onNavigate={onClose} />
+            {/* Espaço para o botão de fechar não cobrir o primeiro item. */}
+            <SidebarContent onNavigate={onClose} className="pt-14" />
           </aside>
         </div>
       )}
@@ -125,16 +126,11 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   )
 }
 
-function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+function SidebarContent({ onNavigate, className }: { onNavigate?: () => void; className?: string }) {
   return (
-    <div className="scrollbar-thin flex h-full flex-col overflow-y-auto">
-      <div className="flex h-[86px] shrink-0 items-center justify-center pt-1">
-        <BrandLogo />
-      </div>
-      <div className="mt-1">
-        <SidebarNav onNavigate={onNavigate} />
-      </div>
-      <div className="mt-auto pt-6 [@media(max-height:820px)]:hidden">
+    <div className={cn('scrollbar-none flex h-full flex-col overflow-y-auto pt-4', className)}>
+      <SidebarNav onNavigate={onNavigate} />
+      <div className="mt-auto shrink-0 pt-6 [@media(max-height:760px)]:hidden">
         <Mascot />
       </div>
     </div>

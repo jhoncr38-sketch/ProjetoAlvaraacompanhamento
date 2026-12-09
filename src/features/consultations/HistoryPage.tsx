@@ -132,7 +132,7 @@ export function HistoryPage() {
               {pageRows.map((c) => {
                 const company = companyById.get(c.companyId)
                 return (
-                  <TR key={c.id} className="h-[36px] hover:bg-[#f7faff]">
+                  <TR key={c.id} className="h-[36px] hover:bg-hover">
                     <TD className="tabular whitespace-nowrap">{formatDateTime(c.consultedAt)}</TD>
                     <TD>
                       {company ? (

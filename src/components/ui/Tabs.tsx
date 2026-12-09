@@ -32,7 +32,7 @@ export function Tabs<T extends string>({
   }
 
   return (
-    <div role="tablist" aria-label={label} className={cn('flex overflow-x-auto border-b border-line', className)}>
+    <div role="tablist" aria-label={label} className={cn('scrollbar-none flex overflow-x-auto border-b border-line', className)}>
       {items.map((item, i) => {
         const active = item.id === value
         return (
@@ -51,7 +51,7 @@ export function Tabs<T extends string>({
             className={cn(
               '-mb-px h-[32px] shrink-0 border-b-2 px-4 text-[13px] whitespace-nowrap transition-colors',
               active
-                ? 'rounded-t-md border-primary bg-[#eaf3fe] font-semibold text-primary'
+                ? 'rounded-t-lg border-primary bg-primary-soft font-semibold text-primary'
                 : 'border-transparent text-ink-soft hover:text-ink',
             )}
           >

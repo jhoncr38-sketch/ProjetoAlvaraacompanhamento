@@ -290,7 +290,7 @@ export function RegisterConsultationModal({
                 {...p}
                 type="file"
                 accept=".pdf,image/*"
-                className="py-1.5 text-[12px] file:mr-3 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-primary"
+                className="py-1.5 text-[12px] file:mr-3 file:rounded-lg file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-primary"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
             )}
@@ -298,7 +298,7 @@ export function RegisterConsultationModal({
           <Field label="Observação" className="sm:col-span-2">
             {(p) => <Textarea {...p} value={form.notes} onChange={(e) => set('notes', e.target.value)} />}
           </Field>
-          <p className="flex items-start gap-2 rounded-lg bg-[#f3f7fc] p-2.5 text-[12px] text-ink-soft sm:col-span-2">
+          <p className="flex items-start gap-2 rounded-lg bg-hover p-2.5 text-[12px] text-ink-soft sm:col-span-2">
             <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
             O resultado anterior nunca é apagado: esta consulta será comparada com a última e gravada como um novo registro.
           </p>

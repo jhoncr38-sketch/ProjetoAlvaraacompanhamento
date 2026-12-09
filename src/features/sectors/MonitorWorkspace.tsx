@@ -9,7 +9,10 @@ import { cn } from '@/lib/cn'
 import { CompanyPanel } from '../companies/CompanyPanel'
 import { SectorCompaniesPanel } from './SectorCompaniesPanel'
 
-/** Painel do setor (esquerda) + perfil da empresa (direita), como na referência aprovada. */
+/**
+ * Tabela do setor + painel da empresa. Lado a lado quando cabem; abaixo de ~1200px
+ * de conteúdo o painel da empresa desce para baixo da tabela (flex-wrap).
+ */
 export function MonitorWorkspace({
   sector,
   overviews,
@@ -27,6 +30,7 @@ export function MonitorWorkspace({
   highlightLicenseId?: string | null
   className?: string
 }) {
+  const tableRef = useRef<HTMLDivElement>(null)
   const companyRef = useRef<HTMLDivElement>(null)
   const lastSelection = useRef(selectedCompanyId)
 
@@ -42,20 +46,25 @@ export function MonitorWorkspace({
   useEffect(() => {
     if (lastSelection.current === selectedCompanyId) return
     lastSelection.current = selectedCompanyId
-    // Em telas onde os painéis ficam empilhados, leva o usuário até o perfil escolhido.
-    if (window.matchMedia('(max-width: 1439px)').matches) companyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    // Com o painel empilhado embaixo da tabela, leva o usuário até a empresa escolhida.
+    const table = tableRef.current
+    const company = companyRef.current
+    if (table && company && company.offsetTop > table.offsetTop) company.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [selectedCompanyId])
 
   return (
-    <div className={cn('grid grid-cols-1 items-stretch gap-[10px] min-[1440px]:grid-cols-[minmax(0,1.33fr)_minmax(0,1fr)]', className)}>
-      <SectorCompaniesPanel
-        sector={sector}
-        overviews={overviews}
-        catalog={catalog}
-        selectedCompanyId={selected?.company.id ?? null}
-        onSelectCompany={onSelectCompany}
-      />
-      <div ref={companyRef} className="scroll-mt-4">
+    <div className={cn('flex flex-wrap items-stretch gap-[10px]', className)}>
+      <div ref={tableRef} className="flex min-w-0 flex-[1.33_1_680px] flex-col">
+        <SectorCompaniesPanel
+          sector={sector}
+          overviews={overviews}
+          catalog={catalog}
+          selectedCompanyId={selected?.company.id ?? null}
+          onSelectCompany={onSelectCompany}
+          className="flex-1"
+        />
+      </div>
+      <div ref={companyRef} className="min-w-0 flex-[1_1_512px] scroll-mt-4">
         {selected ? (
           <CompanyPanel overview={selected} catalog={catalog} highlightLicenseId={highlightLicenseId} className="h-full" />
         ) : (

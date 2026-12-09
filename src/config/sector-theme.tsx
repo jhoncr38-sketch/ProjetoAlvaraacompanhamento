@@ -1,6 +1,6 @@
-import { PawPrint, Scale, Stethoscope, Store, Utensils } from 'lucide-react'
+import { Scale, Stethoscope, Store, Utensils } from 'lucide-react'
 import type { ComponentType } from 'react'
-import { SolidFactoryIcon } from '@/components/ui/SolidIcons'
+import { SolidFactoryIcon, SolidPawIcon } from '@/components/ui/SolidIcons'
 import type { SectorColor, SectorIcon } from '@/domain/types'
 
 /** Classes estáticas por cor de setor (o Tailwind precisa enxergar os nomes completos). */
@@ -10,6 +10,7 @@ export interface SectorTheme {
   soft: string
   ring: string
   banner: string
+  /** Fundo do quadrado do ícone no banner do card. */
   circle: string
 }
 
@@ -71,7 +72,7 @@ export const SECTOR_ICONS: Record<SectorIcon, SectorIconComponent> = {
   stethoscope: Stethoscope,
   scale: Scale,
   factory: SolidFactoryIcon,
-  paw: PawPrint,
+  paw: SolidPawIcon,
   store: Store,
 }
 

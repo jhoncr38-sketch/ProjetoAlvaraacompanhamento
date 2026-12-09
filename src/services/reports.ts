@@ -32,7 +32,7 @@ export const REPORTS: ReportDefinition[] = [
   { id: 'regularidade-geral', title: 'Regularidade geral', description: 'Índice médio e situação das empresas monitoradas.', usesPeriod: false },
   { id: 'licencas-vencidas', title: 'Licenças vencidas', description: 'Licenças aplicáveis com validade expirada.', usesPeriod: false },
   { id: 'proximas-vencimento', title: 'Próximas do vencimento', description: 'Licenças que vencem nos próximos 60 dias.', usesPeriod: false },
-  { id: 'por-setor', title: 'Por setor', description: 'Empresas regulares, em atenção e com pendência por setor.', usesPeriod: false },
+  { id: 'por-setor', title: 'Por setor', description: 'Empresas regulares, em atenção e vencidas por setor.', usesPeriod: false },
   { id: 'por-empresa', title: 'Por empresa', description: 'Índice de regularidade e situação de cada empresa.', usesPeriod: false },
   { id: 'por-orgao', title: 'Por órgão', description: 'Situação das licenças agrupadas por órgão emissor.', usesPeriod: false },
   { id: 'por-periodo', title: 'Por período', description: 'Licenças com vencimento dentro do período escolhido.', usesPeriod: true },
@@ -113,7 +113,7 @@ export function buildReport(id: ReportId, input: ReportInput): ReportTable {
           { indicador: 'Empresas monitoradas', valor: counts.total },
           { indicador: 'Regulares', valor: counts.regular },
           { indicador: 'Em atenção', valor: counts.atencao },
-          { indicador: 'Com pendência', valor: counts.pendencia },
+          { indicador: 'Vencidas', valor: counts.pendencia },
           { indicador: 'Índice médio de regularidade', valor: average(indices) },
         ],
       }
@@ -140,7 +140,7 @@ export function buildReport(id: ReportId, input: ReportInput): ReportTable {
           { key: 'empresas', label: 'Empresas', align: 'right' },
           { key: 'regulares', label: 'Regulares', align: 'right' },
           { key: 'atencao', label: 'Atenção', align: 'right' },
-          { key: 'pendencia', label: 'Pendência', align: 'right' },
+          { key: 'pendencia', label: 'Vencidas', align: 'right' },
           { key: 'indice', label: 'Índice médio', align: 'right' },
         ],
         rows: input.sectors.map((s) => {

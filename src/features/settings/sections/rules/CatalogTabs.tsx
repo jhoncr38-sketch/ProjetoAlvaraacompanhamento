@@ -170,7 +170,7 @@ function QuestionModal({ draft, onClose }: { draft: RuleQuestionInput; onClose: 
           {(p) => <Input {...p} value={form.helpText ?? ''} onChange={(e) => set('helpText', e.target.value || null)} />}
         </Field>
         <label className="flex items-center gap-2 text-[13px] text-ink sm:col-span-2">
-          <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#0c6cf0]" />
+          <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} className="size-4 accent-[#1f5fd1]" />
           Ativa (disponível para novas condições)
         </label>
         {error && (
@@ -224,7 +224,7 @@ export function ClassificationsTab({ base, readOnly }: { base: RuleBase; readOnl
             {classifications.map((c) => (
               <TR key={c.id} className="h-[40px]">
                 <TD>
-                  <span className={cn('inline-flex h-[22px] items-center rounded-md px-2 text-[12px] font-bold', TONE[c.tone].soft, TONE[c.tone].text)}>{c.name}</span>
+                  <span className={cn('inline-flex h-[22px] items-center rounded-lg px-2 text-[12px] font-bold', TONE[c.tone].soft, TONE[c.tone].text)}>{c.name}</span>
                 </TD>
                 <TD>
                   <code className="text-[12px]">{c.code}</code>
@@ -307,7 +307,7 @@ function ClassificationModal({ draft, onClose }: { draft: RiskClassificationInpu
           )}
         </Field>
         <label className="flex items-center gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} className="size-4 accent-[#0c6cf0]" />
+          <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} className="size-4 accent-[#1f5fd1]" />
           Ativa (disponível para novas regras)
         </label>
         {error && (

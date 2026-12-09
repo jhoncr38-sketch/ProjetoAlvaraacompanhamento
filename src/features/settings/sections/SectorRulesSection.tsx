@@ -97,7 +97,7 @@ export function SectorRulesSection({ catalog, readOnly }: { catalog: CatalogSnap
                     disabled={readOnly || (!r.showInTable && columns >= MAX_COLUMNS)}
                     title={!r.showInTable && columns >= MAX_COLUMNS ? `Máximo de ${MAX_COLUMNS} colunas na tabela do setor` : undefined}
                     onChange={(e) => save(r, { showInTable: e.target.checked })}
-                    className="size-4 accent-[#0c6cf0]"
+                    className="size-4 accent-[#1f5fd1]"
                   />
                 </TD>
                 <TD className="text-right">

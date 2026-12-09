@@ -177,13 +177,13 @@ function AlertItem({ alert: a, companyName, onResolve }: { alert: Alert; company
       )}
 
       <div className="mt-2.5 flex flex-wrap gap-1.5">
-        <Link to={`/empresas/${a.companyId}`} className="inline-flex h-6 items-center gap-1 rounded-md border border-[#d9e1ec] bg-white px-2 text-[11px] font-semibold text-ink hover:bg-[#f5f8fc]">
+        <Link to={`/empresas/${a.companyId}`} className="inline-flex h-6 items-center gap-1 rounded-lg border border-[#d9e1ec] bg-white px-2 text-[11px] font-semibold text-ink hover:bg-hover">
           <Building className="size-3.5" aria-hidden /> Abrir empresa
         </Link>
         {a.companyLicenseId && (
           <Link
             to={`/empresas/${a.companyId}?licenca=${a.companyLicenseId}`}
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-[#d9e1ec] bg-white px-2 text-[11px] font-semibold text-ink hover:bg-[#f5f8fc]"
+            className="inline-flex h-6 items-center gap-1 rounded-lg border border-[#d9e1ec] bg-white px-2 text-[11px] font-semibold text-ink hover:bg-hover"
           >
             <ShieldCheck className="size-3.5" aria-hidden /> Abrir licença
           </Link>

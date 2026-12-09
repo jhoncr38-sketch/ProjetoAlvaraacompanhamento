@@ -16,7 +16,7 @@ export function SectorPage() {
 
   usePageMeta(
     sector ? `Monitor de Licenças · ${sector.name}` : 'Monitor de Licenças',
-    counts ? `${counts.regular} regulares · ${counts.atencao} em atenção · ${counts.pendencia} com pendência` : undefined,
+    counts ? `${counts.regular} regulares · ${counts.atencao} em atenção · ${counts.pendencia} vencidas` : undefined,
   )
 
   if (error) return <ErrorState error={error} onRetry={refetch} />

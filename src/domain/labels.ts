@@ -53,7 +53,7 @@ export const EXPIRATION_LEVEL_LABEL: Record<ExpirationLevel, string> = {
 export const COMPANY_HEALTH_LABEL: Record<CompanyHealth, string> = {
   regular: 'Regular',
   atencao: 'Atenção',
-  pendencia: 'Pendência',
+  pendencia: 'Vencida',
 }
 
 export const COMPANY_STATUS_LABEL: Record<CompanyStatus, string> = {

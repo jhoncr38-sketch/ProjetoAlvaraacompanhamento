@@ -56,7 +56,7 @@ export function Questionnaire({ requests, answers, onChange }: { requests: Quest
                     key={label}
                     className={cn(
                       'flex h-[34px] w-24 cursor-pointer items-center justify-center gap-2 rounded-lg border text-[13px]',
-                      value === option ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-[#d9e1ec] text-ink-soft hover:bg-[#f5f8fc]',
+                      value === option ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-[#d9e1ec] text-ink-soft hover:bg-hover',
                     )}
                   >
                     <input

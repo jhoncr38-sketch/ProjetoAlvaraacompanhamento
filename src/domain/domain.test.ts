@@ -6,7 +6,14 @@ import { evaluateCompanyHealth } from './company-health'
 import { addDays, daysBetween } from './dates'
 import { classifyExpiration, resolveLicenseStatus } from './license-status'
 import { suggestLicenses, suggestSector } from './licensing-profile'
-import { buildAttentionList, buildCompanyOverviews, computeDashboardMetrics, computeSectorSummaries } from './monitoring'
+import {
+  buildAttentionList,
+  buildCompanyOverviews,
+  computeDashboardMetrics,
+  computeSectorSummaries,
+  nextExpiration,
+  rankCompanies,
+} from './monitoring'
 import { can } from './permissions'
 import { calculateRegularityIndex } from './regularity'
 import { DEFAULT_SETTINGS, validateThresholds } from './settings'
@@ -271,12 +278,43 @@ describe('indicadores', () => {
   it('ordena "Atenção hoje" pelas situações mais críticas', () => {
     const list = buildAttentionList(overviews)
     expect(list.map((i) => i.message)).toEqual([
-      'a: vencida há 3 dias',
+      'a vencida há 3 dias',
       'b vence em 5 dias',
       'a vence em 20 dias',
       'b vence em 45 dias',
     ])
     expect(list.map((i) => i.tone)).toEqual(['danger', 'orange', 'yellow', 'yellow'])
+  })
+
+  it('calcula o próximo vencimento ignorando licenças não aplicáveis', () => {
+    const next = (id: string) => nextExpiration(overviews.find((o) => o.company.id === id)!)
+    expect(next('ok')).toMatchObject({ date: addDays(TODAY, 200), daysRemaining: 200 })
+    expect(next('warn')).toMatchObject({ date: addDays(TODAY, 20), daysRemaining: 20 })
+    expect(next('bad')).toMatchObject({ date: addDays(TODAY, -3), daysRemaining: -3, licenseName: 'a' })
+    expect(nextExpiration({ licenses: [] })).toBeNull()
+  })
+
+  it('ordena a tabela do setor por gravidade ou por vencimento', () => {
+    // "pend" tem licença pendente sem validade: é a mais grave junto com "bad", mas vence por último.
+    const withPending = buildCompanyOverviews(
+      {
+        sectors: [sector],
+        licenseTypes: [type('a', 1), type('b', 2)],
+        companies: [company('ok'), company('warn'), company('bad'), company('pend')],
+        licenses: [
+          lic('ok', 'a', addDays(TODAY, 200)),
+          lic('warn', 'a', addDays(TODAY, 20)),
+          lic('bad', 'a', addDays(TODAY, -3)),
+          lic('pend', 'a', null, { situation: 'pendente' }),
+          lic('pend', 'b', addDays(TODAY, 300)),
+        ],
+      },
+      TODAY,
+      DEFAULT_SETTINGS,
+    )
+    const ids = (sort: 'gravidade' | 'vencimento') => rankCompanies(withPending, sort).map((r) => r.overview.company.id)
+    expect(ids('gravidade')).toEqual(['bad', 'pend', 'warn', 'ok'])
+    expect(ids('vencimento')).toEqual(['bad', 'warn', 'ok', 'pend'])
   })
 
   it('gera alerta de vencimento com prioridade pela faixa', () => {

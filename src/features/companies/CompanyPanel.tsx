@@ -93,7 +93,7 @@ export function CompanyPanel({
           <Icon className={cn('size-[26px]', theme.text, sector?.icon !== 'scale' && 'fill-current')} strokeWidth={sector?.icon === 'scale' ? 2.2 : 1.6} />
         </IconTile>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[18px] leading-tight font-bold text-ink">{company.legalName}</h2>
+          <h2 className="text-[17px] leading-[1.25] font-bold tracking-[-0.01em] text-ink">{company.legalName}</h2>
           <dl className="mt-[3px] text-[12.5px] leading-[1.22] text-ink-soft">
             <div>
               <dt className="inline">CNPJ: </dt>

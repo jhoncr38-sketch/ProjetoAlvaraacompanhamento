@@ -127,7 +127,7 @@ export function UploadDocumentModal({ open, onClose, overview }: { open: boolean
               {...p}
               type="file"
               accept=".pdf,image/*"
-              className="py-1.5 text-[12px] file:mr-3 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-primary"
+              className="py-1.5 text-[12px] file:mr-3 file:rounded-lg file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-primary"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
           )}

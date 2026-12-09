@@ -551,7 +551,7 @@ function DocumentCard({
       )}
       <div className="mt-auto flex flex-wrap gap-1.5 pt-3">
         {main?.fileUrl ? (
-          <a href={main.fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-[30px] items-center gap-1.5 rounded-md bg-primary px-3 text-[12.5px] font-bold text-white uppercase hover:bg-primary-hover">
+          <a href={main.fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-[30px] items-center gap-1.5 rounded-lg bg-primary px-3 text-[12.5px] font-bold text-white uppercase hover:bg-primary-hover">
             <FileSearch className="size-4" aria-hidden /> Ver documento
           </a>
         ) : (

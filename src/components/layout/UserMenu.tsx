@@ -54,8 +54,8 @@ export function UserMenu() {
                       close()
                     }}
                     className={cn(
-                      'rounded-md border px-2 py-1 text-[11.5px]',
-                      user.role === role ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-line text-ink-soft hover:bg-[#f3f7fc]',
+                      'rounded-lg border px-2 py-1 text-[11.5px]',
+                      user.role === role ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-line text-ink-soft hover:bg-hover',
                     )}
                   >
                     {ROLE_LABEL[role]}
@@ -64,7 +64,7 @@ export function UserMenu() {
               </div>
             </div>
           )}
-          <Link role="menuitem" to="/configuracoes" onClick={close} className="flex items-center gap-2.5 px-4 py-2 text-[13px] text-ink hover:bg-[#f3f7fc]">
+          <Link role="menuitem" to="/configuracoes" onClick={close} className="flex items-center gap-2.5 px-4 py-2 text-[13px] text-ink hover:bg-hover">
             <Settings className="size-4 text-muted" aria-hidden /> Configurações
           </Link>
           {ds.auth.requiresLogin && (
@@ -75,7 +75,7 @@ export function UserMenu() {
                 close()
                 void signOut()
               }}
-              className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-ink hover:bg-[#f3f7fc]"
+              className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-ink hover:bg-hover"
             >
               <LogOut className="size-4 text-muted" aria-hidden /> Sair
             </button>

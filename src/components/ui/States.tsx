@@ -54,5 +54,5 @@ export function ErrorState({ error, onRetry, className }: { error: unknown; onRe
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-md bg-[#e6edf6]', className)} aria-hidden />
+  return <div className={cn('animate-pulse rounded-lg bg-[#e6edf6]', className)} aria-hidden />
 }

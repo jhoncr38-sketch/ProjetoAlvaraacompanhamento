@@ -101,7 +101,7 @@ export function GlobalSearch({ className }: { className?: string }) {
                       e.preventDefault()
                       go(r)
                     }}
-                    className={cn('flex cursor-pointer items-center gap-3 px-3 py-2', i === active && 'bg-[#eef5fe]')}
+                    className={cn('flex cursor-pointer items-center gap-3 px-3 py-2', i === active && 'bg-primary-soft')}
                   >
                     <Icon className="size-4 shrink-0 text-primary" aria-hidden />
                     <span className="min-w-0 flex-1">

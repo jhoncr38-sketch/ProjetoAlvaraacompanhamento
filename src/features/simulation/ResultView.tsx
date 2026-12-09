@@ -35,7 +35,7 @@ function statusDisplay(status: SimulationStatus, classification: ClassificationR
 export function ClassificationBadge({ status, classification, className }: { status: SimulationStatus; classification: ClassificationRef | null; className?: string }) {
   const { label, tone } = statusDisplay(status, classification)
   return (
-    <span className={cn('inline-flex h-[22px] items-center rounded-md px-2 text-[12px] font-bold whitespace-nowrap', TONE[tone].soft, TONE[tone].text, className)}>
+    <span className={cn('inline-flex h-[22px] items-center rounded-lg px-2 text-[12px] font-bold whitespace-nowrap', TONE[tone].soft, TONE[tone].text, className)}>
       {label}
     </span>
   )
@@ -227,7 +227,7 @@ function LicenseCard({ license }: { license: LicenseResult }) {
           <p className="truncate text-[11.5px] text-muted">{license.agency}</p>
         </div>
       </div>
-      <p className={cn('mt-3 inline-flex h-7 w-fit items-center rounded-md px-2.5 text-[12.5px] font-black tracking-wide uppercase', tone.soft, tone.text)}>
+      <p className={cn('mt-3 inline-flex h-7 w-fit items-center rounded-lg px-2.5 text-[12.5px] font-black tracking-wide uppercase', tone.soft, tone.text)}>
         {licenseOutcomeLabel(license.outcome, license.name)}
       </p>
       <p className="mt-2 text-[12px] leading-snug text-ink-soft">{license.summary}</p>
@@ -663,7 +663,7 @@ export function ResultView({ result: stored }: { result: SimulationResult }) {
             <p className="mb-1 text-[12px] font-semibold text-ink-soft">Informações fornecidas</p>
             <ul className="flex flex-wrap gap-2">
               {answered.map((a) => (
-                <li key={a.questionId} className="rounded-lg bg-[#f3f7fc] px-2.5 py-1 text-[12px] text-ink-soft">
+                <li key={a.questionId} className="rounded-lg bg-hover px-2.5 py-1 text-[12px] text-ink-soft">
                   {a.text}: <strong className="text-ink">{a.answerLabel}</strong>
                 </li>
               ))}

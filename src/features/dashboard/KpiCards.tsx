@@ -1,6 +1,6 @@
 import { CalendarDays, Clock } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Card, IconTile } from '@/components/ui/Card'
+import { Card } from '@/components/ui/Card'
 import { SolidBuildingIcon } from '@/components/ui/SolidIcons'
 import { SolidStatusIcon } from '@/components/ui/StatusIcon'
 import type { DashboardMetrics } from '@/domain/monitoring'
@@ -58,17 +58,33 @@ const KPIS: Kpi[] = [
   },
 ]
 
+/**
+ * Cinco indicadores numa linha só (a partir de 640px). Tamanhos acompanham a largura
+ * de cada card (container queries), então o rótulo nunca quebra o layout.
+ */
 export function KpiCards({ metrics }: { metrics: DashboardMetrics | undefined }) {
   return (
-    <section aria-label="Indicadores" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
+    <section aria-label="Indicadores" className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
       {KPIS.map((kpi) => (
-        <Card key={kpi.key} className="flex h-[74px] items-center gap-3 px-3 last:col-span-2 sm:last:col-span-1 2xl:gap-4" title={kpi.hint}>
-          <IconTile className={cn('size-[44px] 2xl:size-[50px]', kpi.tile)}>{kpi.icon}</IconTile>
+        <Card
+          key={kpi.key}
+          className="flex h-[74px] min-w-0 items-center px-3 [container-type:inline-size] last:col-span-2 sm:last:col-span-1"
+          title={`${kpi.label}: ${kpi.hint}`}
+        >
+          <span
+            className={cn(
+              'mr-[clamp(8px,6cqi,14px)] grid size-[clamp(38px,22cqi,50px)] shrink-0 place-items-center overflow-hidden rounded-xl',
+              kpi.tile,
+            )}
+            aria-hidden
+          >
+            {kpi.icon}
+          </span>
           <div className="min-w-0">
-            <p className={cn('tabular text-[24px] leading-none font-bold 2xl:text-[26px]', kpi.number)}>
+            <p className={cn('tabular text-[clamp(20px,11cqi,26px)] leading-none font-extrabold tracking-[-0.02em]', kpi.number)}>
               {metrics ? metrics[kpi.key] : <span className="inline-block h-6 w-8 animate-pulse rounded bg-[#e6edf6]" />}
             </p>
-            <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-tight text-ink-soft 2xl:text-[13.5px]">{kpi.label}</p>
+            <p className="mt-1.5 truncate text-[clamp(11px,5.6cqi,13.5px)] leading-[1.2] text-ink-soft">{kpi.label}</p>
           </div>
         </Card>
       ))}

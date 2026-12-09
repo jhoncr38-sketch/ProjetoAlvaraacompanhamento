@@ -62,7 +62,7 @@ export function SettingsPage() {
                     aria-current={s.id === section || undefined}
                     className={cn(
                       'w-full rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-colors',
-                      s.id === section ? 'bg-primary-soft font-semibold text-primary' : 'text-ink hover:bg-[#f3f7fc]',
+                      s.id === section ? 'bg-primary-soft font-semibold text-primary' : 'text-ink hover:bg-hover',
                     )}
                   >
                     {s.label}

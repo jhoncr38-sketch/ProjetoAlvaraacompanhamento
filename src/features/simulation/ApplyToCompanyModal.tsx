@@ -91,7 +91,7 @@ export function ApplyToCompanyModal({ run, open, onClose }: { run: SimulationRun
                 <li key={plan.licenseTypeId} className={cn('flex items-start gap-3 px-3 py-2.5', !changes && 'bg-[#fafbfd]')}>
                   <input
                     type="checkbox"
-                    className="mt-1 size-4 accent-[#0c6cf0] disabled:opacity-40"
+                    className="mt-1 size-4 accent-[#1f5fd1] disabled:opacity-40"
                     checked={changes && !skipped.has(plan.licenseTypeId)}
                     disabled={!changes}
                     aria-label={`Aplicar em ${plan.licenseName}`}
@@ -107,7 +107,7 @@ export function ApplyToCompanyModal({ run, open, onClose }: { run: SimulationRun
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[13px] font-semibold text-ink">{plan.licenseName}</p>
-                      <span className={cn('inline-flex h-5 items-center rounded-md px-2 text-[11px] font-bold uppercase', tone.soft, tone.text)}>{plan.outcomeLabel}</span>
+                      <span className={cn('inline-flex h-5 items-center rounded-lg px-2 text-[11px] font-bold uppercase', tone.soft, tone.text)}>{plan.outcomeLabel}</span>
                     </div>
                     {changes && plan.next ? (
                       <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-soft">

@@ -100,7 +100,7 @@ export function RulesTab({ base, catalog, readOnly }: { base: RuleBase; catalog:
         </Select>
         <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1) }} label="Pesquisar CNAE" placeholder="Pesquisar CNAE..." className="w-[220px]" />
         <label className="flex items-center gap-1.5 text-[12.5px] text-ink-soft">
-          <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} className="size-4 accent-[#0c6cf0]" />
+          <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} className="size-4 accent-[#1f5fd1]" />
           Mostrar desativadas
         </label>
         {!readOnly && (
@@ -154,7 +154,7 @@ export function RulesTab({ base, catalog, readOnly }: { base: RuleBase; catalog:
                     </TD>
                     <TD className="tabular py-2 text-center">{rule.priority}</TD>
                     <TD className="py-2">
-                      {cls && <span className={cn('inline-flex h-[22px] items-center rounded-md px-2 text-[12px] font-bold whitespace-nowrap', TONE[cls.tone].soft, TONE[cls.tone].text)}>{cls.name}</span>}
+                      {cls && <span className={cn('inline-flex h-[22px] items-center rounded-lg px-2 text-[12px] font-bold whitespace-nowrap', TONE[cls.tone].soft, TONE[cls.tone].text)}>{cls.name}</span>}
                     </TD>
                     <TD className="py-2">
                       {rule.conditions.length === 0 ? (
@@ -460,7 +460,7 @@ function RuleModal({ base, catalog, versionId, rule, onClose }: { base: RuleBase
                               <input
                                 type="checkbox"
                                 checked={selected}
-                                className="size-4 accent-[#0c6cf0]"
+                                className="size-4 accent-[#1f5fd1]"
                                 onChange={() => {
                                   const values = c.value.split('|').filter(Boolean)
                                   patch(i, { value: (selected ? values.filter((v) => v !== o.value) : [...values, o.value]).join('|') })
