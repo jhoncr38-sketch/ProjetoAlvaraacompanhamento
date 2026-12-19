@@ -12,7 +12,7 @@ import { Table, TableFrame, TD, TH, THead, TR } from '@/components/ui/Table'
 import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import { normalizeCnpj } from '@/domain/cnpj'
-import { daysBetween, formatExpirationSpan, todayISO } from '@/domain/dates'
+import { todayISO } from '@/domain/dates'
 import { FEE_SITUATION_LABEL, FEE_SITUATIONS, countFeeSituations, feeSituation, formatMoney, sortFees, sumFees, type FeeSituation } from '@/domain/fees'
 import { formatDate } from '@/domain/format'
 import type { CompanyOverview } from '@/domain/monitoring'
@@ -48,24 +48,6 @@ function normalize(s: string) {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-}
-
-/** "há 5 dias", "em 3 dias", "hoje": só para taxas não pagas, vencidas ou que vencem em até 30 dias. */
-function DuePill({ fee, today }: { fee: CompanyFee; today: string }) {
-  if (fee.status === 'paga') return null
-  const days = daysBetween(today, fee.dueDate)
-  if (days > 30) return null
-  const overdue = days < 0
-  return (
-    <span
-      className={cn(
-        'inline-flex max-w-full items-center rounded-[9px] px-1.5 py-px text-[11px] leading-4 font-semibold whitespace-normal',
-        overdue ? 'bg-danger-soft text-danger-ink' : 'bg-warn-soft text-[#b86500]',
-      )}
-    >
-      {days === 0 ? 'vence hoje' : `${overdue ? 'há' : 'em'} ${formatExpirationSpan(fee.dueDate, days)}`}
-    </span>
-  )
 }
 
 /** Detalhe da situação: se a guia foi enviada (e quando) ou quando foi paga. */
@@ -335,12 +317,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
                       {license && !fee.description.includes(license.type.name) && <span className="block text-[11.5px] text-muted">{license.type.name}</span>}
                     </TD>
                     <TD className="tabular text-right whitespace-nowrap">{formatMoney(fee.amount)}</TD>
-                    <TD>
-                      <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span className="tabular">{formatDate(fee.dueDate)}</span>
-                        <DuePill fee={fee} today={today} />
-                      </span>
-                    </TD>
+                    <TD className="tabular whitespace-nowrap">{formatDate(fee.dueDate)}</TD>
                     <TD>
                       <Badge tone={TONE[situation]} className="w-[76px]">
                         {FEE_SITUATION_LABEL[situation]}
