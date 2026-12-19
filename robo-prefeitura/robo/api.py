@@ -1,0 +1,90 @@
+"""Conversa do robô com o banco do Alexandre Alvarás: só pelas funções do robô, com o token como identificação."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from .config import Settings
+
+
+class ApiError(RuntimeError):
+    def __init__(self, message: str, code: str | None = None, status: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+    @property
+    def unauthorized(self) -> bool:
+        return self.code == "28000"
+
+
+class RobotApi:
+    def __init__(self, settings: Settings, token: str | None = None, client: httpx.Client | None = None) -> None:
+        self.settings = settings
+        self.token = token
+        self.client = client or httpx.Client(timeout=30)
+
+    def _headers(self) -> dict[str, str]:
+        key = self.settings.anon_key
+        headers = {"apikey": key, "Content-Type": "application/json", "x-app-origin": "integracao"}
+        if not key.startswith("sb_publishable_"):
+            headers["Authorization"] = f"Bearer {key}"  # chave antiga (JWT anon)
+        return headers
+
+    def _rpc(self, name: str, payload: dict[str, Any]) -> Any:
+        url = f"{self.settings.supabase_url}/rest/v1/rpc/{name}"
+        try:
+            r = self.client.post(url, json=payload, headers=self._headers())
+        except httpx.HTTPError as exc:
+            raise ApiError(f"Sem conexão com o banco do sistema ({exc.__class__.__name__}).") from exc
+        if r.status_code >= 400:
+            try:
+                data = r.json()
+            except ValueError:
+                data = {}
+            raise ApiError(data.get("message") or f"O banco recusou o pedido (HTTP {r.status_code}).", data.get("code"), r.status_code)
+        return r.json() if r.content else None
+
+    def _with_token(self, name: str, payload: dict[str, Any]) -> Any:
+        if not self.token:
+            raise ApiError("Robô sem token: ative este computador.", "28000")
+        return self._rpc(name, {"p_token": self.token, **payload})
+
+    # Ativação (sem token ainda).
+    def activate(self, code: str, name: str, public_jwk: dict, token_hash: str) -> dict:
+        return self._rpc("activate_portal_robot", {"p_code": code, "p_name": name, "p_public_key": public_jwk, "p_token_hash": token_hash})
+
+    def hello(self) -> dict:
+        return self._with_token("robot_hello", {})
+
+    def claim(self) -> dict | None:
+        return self._with_token("robot_claim_portal_job", {})
+
+    def step(self, job_id: str, step: str) -> bool:
+        """Informa a etapa; devolve True se pediram para cancelar."""
+        return bool(self._with_token("robot_portal_job_step", {"p_job_id": job_id, "p_step": step}))
+
+    def finish(
+        self,
+        job_id: str,
+        outcome: str,
+        message: str | None = None,
+        failed_step: str | None = None,
+        registration: str | None = None,
+        items: list[dict] | None = None,
+        complete: bool | None = None,
+    ) -> dict:
+        return self._with_token(
+            "robot_finish_portal_job",
+            {
+                "p_job_id": job_id,
+                "p_outcome": outcome,
+                "p_message": message,
+                "p_failed_step": failed_step,
+                "p_registration": registration,
+                "p_items": items,
+                "p_complete": complete,
+            },
+        )

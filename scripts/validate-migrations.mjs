@@ -6,6 +6,7 @@
  * Simulação de Licenciamento.
  * Uso: npm run db:validate
  */
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +39,15 @@ async function expectError(msg, fn, pattern) {
     if (pattern && !pattern.test(err.message)) fail(`${msg} (erro inesperado)`, err)
     else ok(msg)
   }
+}
+async function expectErrorInline(fn, pattern) {
+  let error
+  try {
+    await fn()
+  } catch (e) {
+    error = e
+  }
+  if (!error || !pattern.test(error.message)) throw new Error(`esperava erro ${pattern}, veio ${error?.message ?? 'nenhum'}`)
 }
 function assert(cond, msg) {
   if (!cond) throw new Error(msg)
@@ -292,12 +302,47 @@ await expectOk('inscrição municipal: sem pontuação, zeros preservados; sem a
   )
   assert((await one('select municipal_registration from public.companies where id = $1', [companyId])).municipal_registration === '0012345', 'apagou')
 })
-await expectError('robô com chave PRIVADA é recusado', () =>
-  as(ADMIN, () => db.query('insert into public.portal_robots (name, public_key) values ($1, $2::jsonb)', ['Robô', JSON.stringify({ ...PUBLIC_JWK, d: 'segredo' })])),
-  /check/,
+const TOKEN = 'token-ficticio-do-robo-' + 'x'.repeat(40)
+const sha256hex = (s) => createHash('sha256').update(s, 'utf8').digest('hex')
+async function asAnon(fn) {
+  await db.exec("set role anon; select set_config('request.jwt.claim.sub', '', false);")
+  try {
+    return await fn()
+  } finally {
+    await db.exec('reset role;')
+  }
+}
+const robot = (sql, params) => asAnon(() => one(sql, params))
+const newActivation = async () => (await as(ADMIN, () => one('select public.create_portal_robot_activation() as a'))).a
+const claim = async () => (await robot('select public.robot_claim_portal_job($1) as j', [TOKEN])).j
+
+await expectError('só o administrador gera o código de ativação do robô', () => as(COLAB, () => db.query('select public.create_portal_robot_activation()')), /administrador/)
+await expectError('robô com chave PRIVADA é recusado na ativação', async () => {
+  const { code } = await newActivation()
+  await robot('select public.activate_portal_robot($1, $2, $3::jsonb, $4) as r', [code, 'Robô', JSON.stringify({ ...PUBLIC_JWK, d: 'segredo' }), sha256hex(TOKEN)])
+}, /check/)
+await expectOk('robô se ativa com o código (uma vez só) e se apresenta com o token', async () => {
+  const act = await newActivation()
+  assert(/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/.test(act.code), act.code)
+  const r = (await robot('select public.activate_portal_robot($1, $2, $3::jsonb, $4) as r', [act.code.toLowerCase().replace('-', ' '), 'Robô do escritório', JSON.stringify(PUBLIC_JWK), sha256hex(TOKEN)])).r
+  robotId = r.robot_id
+  let reused = false
+  await robot('select public.activate_portal_robot($1, $2, $3::jsonb, $4) as r', [act.code, 'Outro', JSON.stringify(PUBLIC_JWK), sha256hex('outro')]).catch((e) => {
+    reused = /inválido ou vencido/.test(e.message)
+  })
+  assert(reused, 'código usado duas vezes')
+  const hello = (await robot('select public.robot_hello($1) as h', [TOKEN])).h
+  assert(hello.robot_id === robotId && hello.tax_names.includes('TLFF'), JSON.stringify(hello))
+  const seen = await as(ADMIN, () => one('select name, active, last_seen_at from public.portal_robots where id = $1', [robotId]))
+  assert(seen.active && seen.name === 'Robô do escritório' && seen.last_seen_at, JSON.stringify(seen))
+})
+await expectError('o hash do token não sai pela API', () => as(ADMIN, () => db.query('select token_hash from public.portal_robots')), /permission denied/)
+await expectError('robô não é cadastrado por fora da ativação', () =>
+  as(ADMIN, () => db.query('insert into public.portal_robots (name, public_key) values ($1, $2::jsonb)', ['X', JSON.stringify(PUBLIC_JWK)])),
+  /permission denied/,
 )
-await expectOk('administrador cadastra o robô e guarda a senha trancada (status "pronta", com auditoria)', async () => {
-  robotId = (await as(ADMIN, () => one('insert into public.portal_robots (name, public_key) values ($1, $2::jsonb) returning id', ['Robô do escritório', JSON.stringify(PUBLIC_JWK)]))).id
+await expectError('token errado não fala com o banco', () => robot('select public.robot_hello($1) as h', ['token-errado']), /não autorizado/)
+await expectOk('administrador guarda a senha trancada (status "pronta", com auditoria)', async () => {
   const row = await as(ADMIN, () => one('select (public.set_portal_secret($1, $2, $3)).*', [companyId, robotId, SEALED]))
   assert(row.status === 'pronta' && row.secret_set_by === ADMIN, JSON.stringify(row))
   const log = await one("select new_values from public.audit_logs where table_name = 'company_portal_access' order by occurred_at desc limit 1")
@@ -313,13 +358,12 @@ await expectError('perfil Consulta não pede busca', () => as(READER, () => db.q
 
 async function startJob(years) {
   const batch = (await as(COLAB, () => one('select public.request_portal_fee_jobs($1::uuid[], $2::integer[]) as b', [`{${companyId}}`, years ? `{${years.join(',')}}` : null]))).b
-  const job = (await one('select id from public.portal_fee_jobs where batch_id = $1', [batch])).id
-  await db.query("update public.portal_fee_jobs set status = 'em_andamento', started_at = now() where id = $1", [job])
-  return { batch, job }
+  const claimed = await claim()
+  assert(claimed?.sealed_secret === SEALED && claimed.cnpj && claimed.municipal_registration === '0012345', JSON.stringify(claimed))
+  return { batch, job: claimed.job_id }
 }
 async function importItems(job, items, complete = true) {
-  const r = await as(COLAB, () => one('select public.import_portal_fees($1, $2, $3::jsonb, $4) as r', [job, REG, JSON.stringify(items), complete]))
-  await db.query("update public.portal_fee_jobs set status = 'concluida', finished_at = now() where id = $1", [job])
+  const r = await robot('select public.robot_finish_portal_job($1, $2, $3, null, null, $4, $5::jsonb, $6) as r', [TOKEN, job, 'concluida', REG, JSON.stringify(items), complete])
   return r.r
 }
 const LIC_3 = { tax_name: 'TAXA LICENCA OPERACAO', fiscal_year: 2026, installment: '3', entry_code: '0004471', due_date: '2026-09-10', launched_amount: 520.0, updated_amount: 560.12, charges_amount: 41.38, total: 601.5, days_overdue: 100, municipal_status: 'ABERTO' }
@@ -367,14 +411,10 @@ await expectError('taxa "da Prefeitura" não entra por fora da busca', () =>
   as(COLAB, () => db.query("insert into public.company_fees (company_id, description, due_date, origin, tax_name, fiscal_year, installment, entry_code) values ($1, 'X', '2027-01-10', 'prefeitura', 'TLFF', 2026, '9', '1')", [companyId])),
   /só entram pela busca/,
 )
-await expectError('perfil Consulta não importa extrato', async () => {
-  const { job } = await startJob([2026])
-  try {
-    await as(READER, () => db.query('select public.import_portal_fees($1, $2, $3::jsonb, true)', [job, REG, '[]']))
-  } finally {
-    await db.query("update public.portal_fee_jobs set status = 'cancelada' where id = $1", [job])
-  }
-}, /permissão/)
+await expectError('ninguém da equipe importa extrato direto (só o robô)', () =>
+  as(ADMIN, () => db.query('select public.import_portal_fees($1, $2, $3::jsonb, true)', ['00000000-0000-0000-0000-000000000000', REG, '[]'])),
+  /permission denied/,
+)
 await expectOk('consulta incompleta não aponta taxa sumida', async () => {
   const { job } = await startJob([2026])
   const r = await importItems(job, [], false)
@@ -426,6 +466,70 @@ await expectOk('"mesma taxa" liga a taxa manual ao lançamento, preservando envi
   ], false)
   assert(r.incluidas === 0 && r.mantidas === 3, JSON.stringify(r))
   assert((await count("select count(*) from public.fee_reviews where kind = 'tributo_desconhecido'")) === 1, 'voltou para a revisão')
+})
+await expectOk('busca concluída: acesso fica "pronto" com a data da última busca certa', async () => {
+  const acc = await one('select status, last_success_at from public.company_portal_access where company_id = $1', [companyId])
+  assert(acc.status === 'pronta' && acc.last_success_at, JSON.stringify(acc))
+})
+await expectOk('etapa: o robô informa onde está e fica sabendo do cancelamento', async () => {
+  const batch = (await as(COLAB, () => one('select public.request_portal_fee_jobs($1::uuid[], null) as b', [`{${companyId}}`]))).b
+  const j = await claim()
+  assert((await robot('select public.robot_portal_job_step($1, $2, $3) as c', [TOKEN, j.job_id, 'Lendo o extrato (Extrato/Guia)'])).c === false, 'cancelamento falso')
+  assert((await one('select step from public.portal_fee_jobs where id = $1', [j.job_id])).step === 'Lendo o extrato (Extrato/Guia)', 'etapa')
+  await as(COLAB, () => db.query('select public.cancel_portal_fee_batch($1)', [batch]))
+  assert((await robot('select public.robot_portal_job_step($1, $2, $3) as c', [TOKEN, j.job_id, 'Importando as taxas'])).c === true, 'não viu o cancelamento')
+  await robot("select public.robot_finish_portal_job($1, $2, 'cancelada', null, null, null, null, null) as r", [TOKEN, j.job_id])
+  assert((await one('select status from public.portal_fee_jobs where id = $1', [j.job_id])).status === 'cancelada', 'status')
+})
+await expectOk('fila vazia: o robô não recebe nada', async () => {
+  assert((await claim()) === null, 'pegou algo')
+})
+await expectError('robô não mexe em busca que já terminou', async () => {
+  const done = await one("select id from public.portal_fee_jobs where status = 'concluida' limit 1")
+  await robot("select public.robot_finish_portal_job($1, $2, 'falhou', 'x', null, null, null, null) as r", [TOKEN, done.id])
+}, /não está com este robô/)
+await expectOk('programa fechado no meio: a busca vira falha quando o robô volta', async () => {
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
+  const j = await claim()
+  assert((await claim()) === null, 'pegou outra')
+  const row = await one('select status, message, failed_step from public.portal_fee_jobs where id = $1', [j.job_id])
+  assert(row.status === 'falhou' && /fechado durante a busca/.test(row.message) && row.failed_step === 'Abrindo o portal da Prefeitura', JSON.stringify(row))
+})
+await expectOk('senha recusada: a busca falha, o acesso fica "senha recusada" e nova busca espera a troca da senha', async () => {
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
+  const j = await claim()
+  await robot("select public.robot_finish_portal_job($1, $2, 'senha_recusada', null, 'Entrando com a senha da empresa', null, null, null) as r", [TOKEN, j.job_id])
+  assert((await one('select status from public.company_portal_access where company_id = $1', [companyId])).status === 'senha_recusada', 'acesso')
+  let blocked = false
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`])).catch((e) => {
+    blocked = /recusou a senha/.test(e.message)
+  })
+  assert(blocked, 'deixou buscar com a senha recusada')
+  await as(ADMIN, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, robotId, SEALED]))
+})
+await expectOk('intervenção (ex.: mais de um cadastro de Empresa): para com a mensagem e a etapa', async () => {
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
+  const j = await claim()
+  await robot("select public.robot_finish_portal_job($1, $2, 'intervencao', 'mais de um cadastro de Empresa para o CNPJ', 'Conferindo o cadastro (CNPJ e inscrição)', null, null, null) as r", [TOKEN, j.job_id])
+  const row = await one('select status, message, failed_step from public.portal_fee_jobs where id = $1', [j.job_id])
+  assert(row.status === 'falhou' && row.message.startsWith('Intervenção necessária: mais de um') && row.failed_step.startsWith('Conferindo'), JSON.stringify(row))
+  assert((await one('select status from public.company_portal_access where company_id = $1', [companyId])).status === 'intervencao', 'acesso')
+})
+await expectOk('trocar de robô descarta as senhas trancadas para o anterior; desativar também', async () => {
+  const TOKEN2 = 'outro-token-ficticio-' + 'y'.repeat(40)
+  const act = await newActivation()
+  const r = (await robot('select public.activate_portal_robot($1, $2, $3::jsonb, $4) as r', [act.code, 'Robô novo', JSON.stringify(PUBLIC_JWK), sha256hex(TOKEN2)])).r
+  const acc = await one('select status, last_message from public.company_portal_access where company_id = $1', [companyId])
+  assert(acc.status === 'sem_senha' && /trocado/.test(acc.last_message), JSON.stringify(acc))
+  assert((await count('select count(*) from public.company_portal_secrets')) === 0, 'senhas antigas')
+  let old = false
+  await robot('select public.robot_hello($1) as h', [TOKEN]).catch(() => {
+    old = true
+  })
+  assert(old, 'robô antigo continua autorizado')
+  await expectErrorInline(() => as(COLAB, () => db.query('select public.deactivate_portal_robot($1)', [r.robot_id])), /administrador/)
+  await as(ADMIN, () => db.query('select public.deactivate_portal_robot($1)', [r.robot_id]))
+  assert((await count('select count(*) from public.portal_robots where active')) === 0, 'continua ativo')
 })
 
 console.log('\nAlertas, auditoria e busca')

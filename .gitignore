@@ -12,3 +12,9 @@ supabase/.branches
 supabase/functions/_shared/monitoring.js
 __pycache__/
 *.pyc
+
+# Robô da Prefeitura
+robo-prefeitura/.venv/
+robo-prefeitura/calibragem/
+robo-prefeitura/config/seletores.json
+.pytest_cache/

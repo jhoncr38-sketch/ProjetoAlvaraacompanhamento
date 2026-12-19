@@ -233,6 +233,10 @@ export interface FeeRepository {
 export interface PortalRepository {
   /** Robôs cadastrados (com a chave pública usada para trancar as senhas). */
   listRobots(): Promise<PortalRobot[]>
+  /** Código de uso único (30 min) para ativar o programa do robô num computador (só administrador). */
+  createRobotActivation(): Promise<{ code: string; expiresAt: string }>
+  /** Desativa o robô; as senhas trancadas para ele são descartadas (só administrador). */
+  deactivateRobot(robotId: string): Promise<void>
   listAccess(): Promise<CompanyPortalAccess[]>
   /** Guarda a senha já TRANCADA com a chave pública do robô (só administrador). */
   setSecret(companyId: string, robotId: string, sealedSecret: string): Promise<CompanyPortalAccess>

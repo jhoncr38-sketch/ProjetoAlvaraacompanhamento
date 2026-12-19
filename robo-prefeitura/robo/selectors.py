@@ -1,0 +1,57 @@
+"""Textos e rótulos do Portal THE 4 num lugar só.
+
+Se o portal mudar um rótulo, dá para ajustar sem mexer no código: crie config/seletores.json só com o que
+mudou (mesma estrutura). Ex.: {"login": {"acessar": ["Entrar"]}}
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from .config import ROOT
+
+DEFAULTS: dict = {
+    "processando": ["Processando"],
+    "login": {
+        "documento": ["CPF/CNPJ", "CPF / CNPJ", "CNPJ"],
+        "senha": ["Senha"],
+        "acessar": ["Acessar"],
+        "erro_senha": ["senha inválida", "senha incorreta", "usuário ou senha", "usuário e/ou senha", "login inválido", "não confere", "dados inválidos"],
+        "verificacao": ["não sou um robô", "captcha", "código de verificação", "verifique que você é humano"],
+    },
+    "cadastro": {
+        "titulo": ["SELECIONAR CADASTRO"],
+        "coluna_tipo": ["Cadastro", "Tipo"],
+        "coluna_documento": ["CPF/CNPJ", "CNPJ", "Documento"],
+        "coluna_inscricao": ["Inscrição", "Inscrição Municipal", "Inscricao"],
+        "tipo_empresa": "Empresa",
+        "botao": ["Selecionar"],
+    },
+    "dados_empresa": {"titulo": ["Dados Empresa", "Dados da Empresa"], "inscricao": ["Inscrição Municipal", "Inscrição"]},
+    "extrato": {
+        "menu": ["Extrato/Guia", "Extrato / Guia"],
+        "titulo": ["VISUALIZAR DÉBITOS", "Visualizar Débitos"],
+        "exercicio": ["Exercício"],
+        "pesquisar": ["Pesquisar"],
+        "colunas_obrigatorias": ["TRIBUTO", "TOTAL"],
+        "vazio": ["nenhum registro", "não há débitos", "nenhum débito", "sem débitos", "não existem débitos", "nenhum resultado"],
+        "proxima": ["Próxima", "Próximo", "Próxima página"],
+    },
+    "portal_fora": ["temporariamente indisponível", "serviço indisponível", "erro interno", "tente novamente mais tarde", "service unavailable"],
+}
+
+
+def _merge(base: dict, extra: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in extra.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load(path: Path | None = None) -> dict:
+    path = path or ROOT / "config" / "seletores.json"
+    if path.exists():
+        return _merge(DEFAULTS, json.loads(path.read_text(encoding="utf-8")))
+    return copy.deepcopy(DEFAULTS)

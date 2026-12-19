@@ -1,0 +1,556 @@
+"""Navegação no Portal THE 4 (Prefeitura de Teresina) para UMA empresa, numa sessão nova e anônima.
+
+Cada busca abre um navegador novo, sem perfil, cookies ou downloads de outra empresa, e fecha tudo no fim,
+mesmo com erro ou cancelamento. Os elementos são achados por rótulos, nomes e cabeçalhos (selectors.py),
+nunca por posição na tela. O robô nunca paga, parcela, emite guia nem envia nada ao cliente.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from dataclasses import dataclass
+from typing import Callable
+from urllib.parse import urlparse
+
+from playwright.sync_api import Error as PwError
+from playwright.sync_api import Locator, Page, Playwright
+from playwright.sync_api import TimeoutError as PwTimeout
+
+from . import parse
+from . import selectors as selectors_module
+from .config import Settings, allowed_portal_host
+
+log = logging.getLogger("robo")
+
+STEP_OPEN = "Abrindo o portal da Prefeitura"
+STEP_LOGIN = "Entrando com a senha da empresa"
+STEP_CADASTRO = "Conferindo o cadastro (CNPJ e inscrição)"
+STEP_EXTRATO = "Lendo o extrato (Extrato/Guia)"
+STEP_IMPORT = "Importando as taxas"
+
+MAX_PAGES = 60
+
+
+class PortalError(Exception):
+    """Falha numa etapa (tela inesperada, portal fora do ar). O lote segue com as outras empresas."""
+
+    outcome = "falhou"
+
+    def __init__(self, message: str, step: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.step = step
+
+
+class PasswordRejected(PortalError):
+    outcome = "senha_recusada"
+
+
+class NeedsIntervention(PortalError):
+    outcome = "intervencao"
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass
+class Job:
+    job_id: str
+    company_id: str
+    cnpj: str
+    legal_name: str
+    registration: str
+    fiscal_years: list[int] | None
+    sealed_secret: str
+
+    @classmethod
+    def from_api(cls, data: dict) -> "Job":
+        years = data.get("fiscal_years") or None
+        return cls(
+            job_id=data["job_id"],
+            company_id=data["company_id"],
+            cnpj=parse.only_alnum(data.get("cnpj")),
+            legal_name=data.get("legal_name") or "",
+            registration=parse.only_alnum(data.get("municipal_registration")),
+            fiscal_years=sorted(int(y) for y in years) if years else None,
+            sealed_secret=data["sealed_secret"],
+        )
+
+
+@dataclass
+class SearchResult:
+    registration: str
+    items: list[dict]
+    complete: bool
+    message: str | None = None
+    pages: int = 0
+
+
+def format_cnpj(cnpj: str) -> str:
+    c = parse.only_alnum(cnpj)
+    return f"{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:14]}" if len(c) == 14 else c
+
+
+def _pattern(texts: list[str]) -> re.Pattern:
+    return re.compile("|".join(re.escape(t) for t in texts), re.I)
+
+
+# Lê todas as tabelas da página: cabeçalhos e células (texto), inclusive colunas fora da área visível.
+_READ_TABLES_JS = r"""
+() => {
+  const text = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+  return [...document.querySelectorAll('table')].map((t, index) => {
+    let headers = [...t.querySelectorAll(':scope > thead > tr > th, :scope > thead > tr > td')].map(text);
+    const bodyRows = [...t.querySelectorAll(':scope > tbody > tr')];
+    let offset = 0;
+    if (!headers.length && bodyRows.length && bodyRows[0].querySelector(':scope > th')) {
+      headers = [...bodyRows[0].querySelectorAll(':scope > th, :scope > td')].map(text);
+      bodyRows.shift();
+      offset = 1;
+    }
+    if (!headers.length) {
+      const grid = t.closest('.ui-datatable, [role=grid]');
+      if (grid) headers = [...grid.querySelectorAll('thead th')].map(text);
+    }
+    const rows = bodyRows.map((tr) => [...tr.querySelectorAll(':scope > td')].map(text));
+    return { index, headers, rows, offset };
+  });
+}
+"""
+
+# Texto do quadro que tem o título (ex.: "Dados Empresa"), subindo até um bloco que mostre CNPJ/CPF.
+_PANEL_TEXT_JS = r"""
+(titles) => {
+  const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const wanted = titles.map(norm);
+  const all = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 || el.childNodes.length === 1);
+  for (const el of all) {
+    const t = norm(el.textContent).trim();
+    if (!wanted.some((w) => t === w || t.startsWith(w))) continue;
+    let box = el;
+    for (let i = 0; i < 8 && box; i++) {
+      if (/CNPJ|CPF/.test(norm(box.innerText))) return box.innerText;
+      box = box.parentElement;
+    }
+  }
+  return '';
+}
+"""
+
+
+@dataclass
+class _Table:
+    index: int
+    headers: list[str]
+    rows: list[list[str]]
+    offset: int
+
+
+class Portal:
+    def __init__(self, page: Page, settings: Settings, sel: dict, report: Callable[[str], None]) -> None:
+        self.page = page
+        self.settings = settings
+        self.s = sel
+        self.report = report
+        self.step: str | None = None
+
+    # ---------- utilidades ----------
+    def go(self, step: str) -> None:
+        self.step = step
+        log.info("  · %s", step)
+        self.report(step)
+
+    def fail(self, message: str, cls: type[PortalError] = PortalError) -> None:
+        raise cls(message, self.step)
+
+    def visible(self, locator: Locator) -> bool:
+        try:
+            return locator.first.is_visible()
+        except PwError:
+            return False
+
+    def texts(self, keys: list[str]) -> Locator:
+        return self.page.get_by_text(_pattern(keys))
+
+    def shows(self, keys: list[str]) -> bool:
+        return self.visible(self.texts(keys))
+
+    def check_origin(self) -> None:
+        u = urlparse(self.page.url)
+        host = u.hostname or ""
+        if u.scheme != "https" or not allowed_portal_host(host) or host != self.settings.portal_host:
+            raise PortalError("O endereço aberto não é o do portal oficial da Prefeitura: o robô não preencheu a senha.", self.step)
+
+    def wait_any(self, checks: dict[str, Callable[[], bool]], timeout_ms: int | None = None) -> str | None:
+        """Espera o primeiro estado visível (com limite de tempo); nunca uma pausa fixa às cegas."""
+        deadline = time.monotonic() + (timeout_ms or self.settings.step_timeout_ms) / 1000
+        while True:
+            for key, check in checks.items():
+                if check():
+                    return key
+            if time.monotonic() >= deadline:
+                return None
+            self.page.wait_for_timeout(250)
+
+    def wait_processing(self) -> None:
+        loc = self.texts(self.s["processando"])
+        try:
+            loc.first.wait_for(state="hidden", timeout=self.settings.step_timeout_ms * 2)
+        except PwTimeout:
+            self.fail('O portal ficou em "Processando..." por tempo demais.')
+
+    def portal_down(self) -> bool:
+        return self.shows(self.s["portal_fora"])
+
+    def find_field(self, labels: list[str], kind: str = "input") -> Locator | None:
+        page = self.page
+        candidates: list[Locator] = []
+        for lab in labels:
+            candidates += [page.get_by_label(lab, exact=True), page.get_by_placeholder(lab, exact=True)]
+        for lab in labels:
+            candidates += [page.get_by_label(lab), page.get_by_placeholder(lab)]
+        tag = "select" if kind == "select" else "input[not(@type='hidden')]"
+        for lab in labels:
+            candidates.append(page.locator(f"xpath=//*[normalize-space(text())='{lab}']/following::{tag}[1]"))
+        for loc in candidates:
+            if self.visible(loc):
+                return loc.first
+        return None
+
+    def click_named(self, names: list[str], roles: tuple[str, ...] = ("button", "link")) -> bool:
+        page = self.page
+        for name in names:
+            candidates = [page.get_by_role(role, name=name, exact=True) for role in roles]  # type: ignore[arg-type]
+            candidates += [page.locator(f"input[type=submit][value='{name}'], input[type=button][value='{name}']")]
+            candidates += [page.get_by_role(role, name=name) for role in roles]  # type: ignore[arg-type]
+            candidates += [page.get_by_text(name, exact=True)]
+            for loc in candidates:
+                if self.visible(loc):
+                    loc.first.click()
+                    return True
+        return False
+
+    def read_tables(self) -> list[_Table]:
+        return [_Table(**t) for t in self.page.evaluate(_READ_TABLES_JS)]
+
+    @staticmethod
+    def col(headers: list[str], names: list[str]) -> int | None:
+        wanted = [parse.norm_text(n) for n in names]
+        normalized = [parse.norm_text(h) for h in headers]
+        for w in wanted:
+            for i, h in enumerate(normalized):
+                if h == w:
+                    return i
+        for w in wanted:
+            for i, h in enumerate(normalized):
+                if h.startswith(w):
+                    return i
+        return None
+
+    # ---------- 1 e 2: entrar ----------
+    def login(self, cnpj: str, secret: str) -> str:
+        self.go(STEP_OPEN)
+        try:
+            response = self.page.goto(self.settings.portal_login_url, wait_until="domcontentloaded")
+        except PwError:
+            self.fail("O portal da Prefeitura não abriu (fora do ar ou sem internet).")
+        if response is not None and response.status >= 500:
+            self.fail(f"O portal da Prefeitura está fora do ar (erro {response.status}). Tente mais tarde.")
+        if self.portal_down():
+            self.fail("O portal da Prefeitura está indisponível no momento. Tente mais tarde.")
+        self.check_origin()
+
+        self.go(STEP_LOGIN)
+        ls = self.s["login"]
+        doc = self.find_field(ls["documento"])
+        pwd = self.find_field(ls["senha"])
+        if pwd is None and self.visible(self.page.locator("input[type=password]")):
+            pwd = self.page.locator("input[type=password]").first
+        if doc is None or pwd is None:
+            self.fail("Não encontrei os campos CPF/CNPJ e Senha na tela de acesso (o portal pode ter mudado).")
+        assert doc is not None and pwd is not None
+
+        self.check_origin()
+        doc.click()
+        doc.fill("")
+        doc.press_sequentially(cnpj, delay=15)
+        if parse.only_alnum(doc.input_value()) != cnpj:
+            doc.fill(format_cnpj(cnpj))
+        self.check_origin()
+        pwd.fill(secret)
+        if not self.click_named(ls["acessar"], ("button", "link")):
+            self.fail("Não encontrei o botão Acessar.")
+        self.wait_processing()
+
+        cad, emp, ex = self.s["cadastro"], self.s["dados_empresa"], self.s["extrato"]
+        state = self.wait_any(
+            {
+                "erro": lambda: self.shows(ls["erro_senha"]),
+                "verificacao": lambda: self.shows(ls["verificacao"]) or self.visible(self.page.locator("iframe[src*=captcha], iframe[title*=reCAPTCHA]")),
+                "cadastro": lambda: self.shows(cad["titulo"]),
+                "empresa": lambda: self.shows(emp["titulo"]),
+                "menu": lambda: self.shows(ex["menu"]),
+                "fora": self.portal_down,
+            }
+        )
+        if state == "erro":
+            self.fail("A Prefeitura recusou a senha. Troque a senha da empresa antes de buscar de novo.", PasswordRejected)
+        if state == "verificacao":
+            self.fail("o portal pediu uma verificação extra (CAPTCHA ou código). Conclua o acesso no computador do robô e busque de novo.", NeedsIntervention)
+        if state == "fora":
+            self.fail("O portal da Prefeitura está indisponível no momento. Tente mais tarde.")
+        if state is None:
+            self.fail("O portal não respondeu depois do botão Acessar.")
+        return state
+
+    # ---------- 3: cadastro ----------
+    def choose_registration(self, job: Job, state: str) -> str:
+        self.go(STEP_CADASTRO)
+        chosen = ""
+        if state == "cadastro" or self.shows(self.s["cadastro"]["titulo"]):
+            chosen = self._select_row(job)
+            self.wait_processing()
+            if not self.wait_any({"empresa": lambda: self.shows(self.s["dados_empresa"]["titulo"]), "menu": lambda: self.shows(self.s["extrato"]["menu"])}):
+                self.fail('Depois de "Selecionar", o portal não mostrou os dados da empresa.')
+        return self._verify_company(job, chosen)
+
+    def _select_row(self, job: Job) -> str:
+        cad = self.s["cadastro"]
+        table = None
+        for t in self.read_tables():
+            if self.col(t.headers, cad["coluna_tipo"]) is not None and self.col(t.headers, cad["coluna_documento"]) is not None:
+                table = t
+                break
+        if table is None:
+            self.fail("Não encontrei a tabela de cadastros (o portal pode ter mudado).")
+        assert table is not None
+        i_type = self.col(table.headers, cad["coluna_tipo"])
+        i_doc = self.col(table.headers, cad["coluna_documento"])
+        i_reg = self.col(table.headers, cad["coluna_inscricao"])
+        assert i_type is not None and i_doc is not None
+        company_kind = parse.norm_text(cad["tipo_empresa"])
+
+        def cell(row: list[str], i: int | None) -> str:
+            return row[i] if i is not None and i < len(row) else ""
+
+        candidates = [
+            (ri, row)
+            for ri, row in enumerate(table.rows)
+            if parse.norm_text(cell(row, i_type)) == company_kind and parse.only_alnum(cell(row, i_doc)) == job.cnpj
+        ]
+        if job.registration:
+            matches = [(ri, row) for ri, row in candidates if parse.only_alnum(cell(row, i_reg)) == job.registration]
+            if not matches:
+                self.fail(
+                    f"a inscrição municipal {job.registration} não aparece entre os cadastros de Empresa deste CNPJ no portal. "
+                    "Confira a inscrição no cadastro da empresa.",
+                    NeedsIntervention,
+                )
+        else:
+            matches = candidates
+            if not matches:
+                self.fail("o portal não mostrou nenhum cadastro do tipo Empresa para este CNPJ.", NeedsIntervention)
+        if len(matches) > 1:
+            self.fail(
+                "o portal mostrou mais de um cadastro de Empresa para este CNPJ. Informe a inscrição municipal no cadastro da empresa e busque de novo.",
+                NeedsIntervention,
+            )
+        ri, row = matches[0]
+        row_loc = self.page.locator("table").nth(table.index).locator("xpath=./tbody/tr").nth(ri + table.offset)
+        picked = False
+        for css in (".ui-radiobutton-box", "input[type=radio]", "[role=radio]", ".ui-chkbox-box", "input[type=checkbox]"):
+            loc = row_loc.locator(css)
+            if self.visible(loc):
+                loc.first.click()
+                picked = True
+                break
+        if not picked:
+            row_loc.click()
+        if not self.click_named(self.s["cadastro"]["botao"], ("button", "link")):
+            self.fail("Não encontrei o botão Selecionar.")
+        return parse.only_alnum(cell(row, i_reg))
+
+    def _verify_company(self, job: Job, chosen: str) -> str:
+        emp = self.s["dados_empresa"]
+        panel = self.page.evaluate(_PANEL_TEXT_JS, emp["titulo"]) or ""
+        if not panel:
+            panel = self.page.inner_text("body")
+        found = parse.cnpjs_in(panel)
+        if job.cnpj not in found:
+            if found:
+                self.fail(f"o portal mostrou outro CNPJ ({', '.join(format_cnpj(c) for c in sorted(found))}) nos dados da empresa.", NeedsIntervention)
+            self.fail("não consegui conferir o CNPJ nos dados da empresa.", NeedsIntervention)
+        shown = ""
+        upper = parse.strip_accents(panel).upper()
+        for label in emp["inscricao"]:
+            m = re.search(re.escape(parse.strip_accents(label).upper()) + r"\s*:?\s*([0-9A-Z][0-9A-Z.\-/]*)", upper)
+            if m:
+                shown = parse.only_alnum(m.group(1))
+                break
+        expected = chosen or job.registration
+        if expected and shown and shown != expected:
+            self.fail(f"a inscrição nos dados da empresa ({shown}) não é a esperada ({expected}).", NeedsIntervention)
+        if job.registration and not shown and not chosen:
+            self.fail("não consegui conferir a inscrição municipal nos dados da empresa.", NeedsIntervention)
+        return expected or shown
+
+    # ---------- 4: extrato ----------
+    def read_statement(self, job: Job) -> tuple[list[dict], bool, int]:
+        self.go(STEP_EXTRATO)
+        ex = self.s["extrato"]
+        if not self.click_named(ex["menu"], ("link", "menuitem", "button")):
+            self.fail('Não encontrei o menu "Extrato/Guia".')
+        self.wait_processing()
+        if not self.wait_any({"ok": lambda: self.shows(ex["titulo"])}):
+            self.fail('A tela "Visualizar débitos" não abriu.')
+        self.check_origin()
+        if job.cnpj not in parse.cnpjs_in(self.page.inner_text("body")):
+            self.fail("o extrato aberto não mostra o CNPJ da empresa no cabeçalho.", NeedsIntervention)
+
+        year_field = self.find_field(ex["exercicio"], "select") or self.find_field(ex["exercicio"])
+        searches: list[int | None] = list(job.fiscal_years) if (job.fiscal_years and year_field is not None) else [None]
+        items: list[dict] = []
+        complete = True
+        pages = 0
+        for year in searches:
+            self.report(STEP_EXTRATO)  # confere cancelamento entre um exercício e outro
+            if year_field is not None:
+                applied = self._set_year(year_field, year)
+                if applied == "sem_opcao":
+                    continue  # o portal não lista o exercício: não há débitos dele
+                if not self.click_named(ex["pesquisar"], ("button", "link")) and applied == "ok":
+                    self.fail('Não encontrei o botão "Pesquisar".')
+                self.wait_processing()
+            got, ok, n = self._read_pages()
+            items += got
+            complete = complete and ok
+            pages += n
+        return items, complete, pages
+
+    def _set_year(self, field: Locator, year: int | None) -> str:
+        tag = (field.evaluate("e => e.tagName") or "").upper()
+        if tag == "SELECT":
+            options: list[list[str]] = field.evaluate("e => [...e.options].map(o => [o.value, (o.text || '').trim()])")
+            if year is None:
+                pick = next((v for v, t in options if not v or re.search(r"todos", t, re.I)), None)
+            else:
+                pick = next((v for v, t in options if t == str(year) or v == str(year)), None)
+            if pick is None:
+                return "sem_opcao" if year is not None else "nada"
+            field.select_option(value=pick)
+            return "ok"
+        field.fill("" if year is None else str(year))
+        return "ok"
+
+    def _debts_table(self) -> _Table | None:
+        needed = self.s["extrato"]["colunas_obrigatorias"]
+        for t in self.read_tables():
+            fields = set(parse.map_headers(t.headers).values())
+            if all(self.col(t.headers, [n]) is not None for n in needed) and {"tax_name", "total"} <= fields:
+                return t
+        return None
+
+    def _next_button(self) -> Locator | None:
+        page = self.page
+        candidates = [page.locator(".ui-paginator-next:not(.ui-state-disabled)")]
+        for name in self.s["extrato"]["proxima"]:
+            candidates += [page.get_by_role("link", name=name, exact=True), page.get_by_role("button", name=name, exact=True)]
+        for loc in candidates:
+            if not self.visible(loc):
+                continue
+            el = loc.first
+            disabled = el.evaluate(
+                "e => e.disabled === true || e.getAttribute('aria-disabled') === 'true' || /disabled/i.test(e.className || '')"
+            )
+            if not disabled:
+                return el
+        return None
+
+    def _read_pages(self) -> tuple[list[dict], bool, int]:
+        ex = self.s["extrato"]
+        items: list[dict] = []
+        seen: set[tuple] = set()
+        for page_no in range(1, MAX_PAGES + 1):
+            state = self.wait_any({"tabela": lambda: self._debts_table() is not None, "vazio": lambda: self.shows(ex["vazio"])})
+            if state is None:
+                self.fail("Não encontrei a tabela de débitos (o portal pode ter mudado).")
+            table = self._debts_table()
+            if table is None:
+                return items, True, page_no  # consulta válida sem débitos
+            mapping = parse.map_headers(table.headers)
+            signature = tuple(tuple(r) for r in table.rows)
+            if signature in seen:
+                break
+            seen.add(signature)
+            for row in table.rows:
+                if not any(c.strip() for c in row) or (row and parse.norm_text(row[0]).startswith("TOTAL")):
+                    continue
+                if len(row) == 1 and self.shows(ex["vazio"]):
+                    continue
+                item = parse.row_to_item(mapping, row)
+                if item:
+                    items.append(item)
+            nxt = self._next_button()
+            if nxt is None:
+                return items, True, page_no
+            nxt.click()
+            self.wait_processing()
+            changed = self.wait_any(
+                {"mudou": lambda: (t := self._debts_table()) is not None and tuple(tuple(r) for r in t.rows) != signature}
+            )
+            if changed is None:
+                self.fail("A próxima página do extrato não carregou.")
+        return items, False, MAX_PAGES
+
+
+def run_search(
+    pw: Playwright,
+    settings: Settings,
+    job: Job,
+    secret: str,
+    report: Callable[[str], None],
+    *,
+    visible: bool = False,
+    sel: dict | None = None,
+    context_hook: Callable | None = None,
+) -> SearchResult:
+    """Busca o extrato de uma empresa. Levanta PortalError (e subclasses) ou Cancelled."""
+    sel = sel or selectors_module.load()
+    browser = pw.chromium.launch(headless=not visible)
+    context = None
+    portal: Portal | None = None
+    try:
+        context = browser.new_context(
+            locale="pt-BR",
+            timezone_id="America/Fortaleza",
+            accept_downloads=False,
+            service_workers="block",
+            viewport={"width": 1366, "height": 900},
+        )
+        if context_hook:
+            context_hook(context)
+        page = context.new_page()
+        page.set_default_timeout(settings.step_timeout_ms)
+        portal = Portal(page, settings, sel, report)
+        state = portal.login(job.cnpj, secret)
+        registration = portal.choose_registration(job, state)
+        items, complete, pages = portal.read_statement(job)
+        message = "Sem débitos no extrato" if not items and complete else None
+        return SearchResult(registration=registration, items=items, complete=complete, message=message, pages=pages)
+    except PwTimeout as exc:
+        raise PortalError("A tela do portal demorou demais para responder (o portal pode ter mudado).", portal.step if portal else None) from exc
+    except PwError as exc:
+        raise PortalError("O navegador perdeu a conexão com o portal.", portal.step if portal else None) from exc
+    finally:
+        if context is not None:
+            try:
+                context.close()
+            except PwError:
+                pass
+        try:
+            browser.close()
+        except PwError:
+            pass

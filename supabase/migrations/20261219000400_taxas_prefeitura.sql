@@ -422,7 +422,7 @@ end $$;
 -- Regras: fora dos exercícios escolhidos → ignorado; mesmo lançamento (inscrição, código, exercício, parcela) →
 -- atualiza só os dados da Prefeitura; tributo não aceito, identificação incompleta ou possível duplicidade com
 -- taxa manual → revisão; com a consulta completa, taxa não paga que sumiu do extrato → revisão (nunca "paga").
--- Etapa 1: chamada pela equipe nos testes; na etapa 2 passa a ser exclusiva do robô.
+-- Interna: só a função de fim de busca do robô (robot_finish_portal_job, migration seguinte) chama.
 create or replace function public.import_portal_fees(p_job_id uuid, p_registration text, p_items jsonb, p_complete boolean)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
@@ -444,9 +444,6 @@ declare
   v_outside  integer := 0;
   v_result   jsonb;
 begin
-  if not public.is_staff() then
-    raise exception 'Sem permissão para importar taxas da Prefeitura' using errcode = '42501';
-  end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' then
     raise exception 'Extrato inválido' using errcode = '22023';
   end if;
@@ -649,7 +646,6 @@ grant execute on function
   public.clear_portal_secret(uuid),
   public.request_portal_fee_jobs(uuid[], integer[]),
   public.cancel_portal_fee_batch(uuid),
-  public.import_portal_fees(uuid, text, jsonb, boolean),
   public.resolve_fee_review(uuid, text)
 to authenticated;
 
@@ -658,11 +654,11 @@ revoke execute on function
   public.clear_portal_secret(uuid),
   public.request_portal_fee_jobs(uuid[], integer[]),
   public.cancel_portal_fee_batch(uuid),
-  public.import_portal_fees(uuid, text, jsonb, boolean),
   public.resolve_fee_review(uuid, text)
 from anon, public;
 
 revoke execute on function
   public.add_fee_review(uuid, uuid, uuid, public.fee_review_kind, text, jsonb),
-  public.insert_portal_fee(uuid, jsonb)
+  public.insert_portal_fee(uuid, jsonb),
+  public.import_portal_fees(uuid, text, jsonb, boolean)
 from anon, authenticated, public;

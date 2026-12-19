@@ -460,7 +460,16 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
 
     portal: {
       async listRobots() {
-        return ((await run(sb.from('portal_robots').select('*').order('created_at'))) as Row[]).map(toPortalRobot)
+        // Colunas explícitas: o hash do token do robô não é liberado para a API.
+        const columns = 'id, name, public_key, active, last_seen_at, created_at, deactivated_at'
+        return ((await run(sb.from('portal_robots').select(columns).order('created_at'))) as Row[]).map(toPortalRobot)
+      },
+      async createRobotActivation() {
+        const r = (await run(sb.rpc('create_portal_robot_activation'))) as { code: string; expires_at: string }
+        return { code: r.code, expiresAt: r.expires_at }
+      },
+      async deactivateRobot(robotId) {
+        await run(sb.rpc('deactivate_portal_robot', { p_robot_id: robotId }))
       },
       async listAccess() {
         return (await selectAll(() => sb.from('company_portal_access').select('*').order('company_id'))).map(toPortalAccess)

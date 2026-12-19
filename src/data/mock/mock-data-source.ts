@@ -823,6 +823,27 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         await wait()
         return clone(db.portalRobots)
       },
+      async createRobotActivation() {
+        await wait()
+        authorize('portal:secret')
+        // Demonstração: o código é só ilustrativo (não existe programa de robô para ativar aqui).
+        const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+        const chars = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => alphabet[b % alphabet.length])
+        return { code: `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }
+      },
+      async deactivateRobot(robotId) {
+        await wait()
+        authorize('portal:secret')
+        const robot = db.portalRobots.find((r) => r.id === robotId && r.active)
+        if (!robot) throw new AppError('NOT_FOUND', 'Robô não encontrado ou já desativado.')
+        robot.active = false
+        const now = nowISO()
+        for (const access of db.portalAccess) {
+          if (access.status === 'sem_senha') continue
+          Object.assign(access, { status: 'sem_senha', secretSetAt: null, secretSetBy: null, lastMessage: 'O robô foi desativado: configure a senha de novo.', updatedAt: now })
+        }
+        persist()
+      },
       async listAccess() {
         await wait()
         return clone(db.portalAccess)

@@ -1,0 +1,5 @@
+{
+  "_leia": "Copie para seletores.json e deixe só o que mudou no portal. O resto continua como em robo/selectors.py.",
+  "login": { "acessar": ["Acessar"] },
+  "extrato": { "menu": ["Extrato/Guia"] }
+}

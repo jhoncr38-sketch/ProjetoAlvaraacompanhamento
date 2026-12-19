@@ -66,9 +66,10 @@ export function useFees(filter: { companyId?: string } = {}) {
   return useQuery({ queryKey: qk.fees(filter), queryFn: () => ds.fees.list(filter) })
 }
 
-export function usePortalRobots() {
+/** Robôs da Prefeitura; com `poll`, atualiza a cada 3 s (ex.: esperando a ativação). */
+export function usePortalRobots(poll = false) {
   const ds = useDataSource()
-  return useQuery({ queryKey: qk.portalRobots, queryFn: () => ds.portal.listRobots() })
+  return useQuery({ queryKey: qk.portalRobots, queryFn: () => ds.portal.listRobots(), refetchInterval: poll ? 3000 : false })
 }
 
 export function usePortalAccess() {
