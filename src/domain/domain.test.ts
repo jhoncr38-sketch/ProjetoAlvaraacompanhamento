@@ -7,7 +7,6 @@ import { addDays, addMonths, calendarDiff, daysBetween, formatCalendarSpan, form
 import { classifyExpiration, resolveLicenseStatus } from './license-status'
 import { suggestLicenses, suggestSector } from './licensing-profile'
 import {
-  buildAttentionList,
   buildCompanyOverviews,
   companyHealthLabel,
   computeDashboardMetrics,
@@ -300,17 +299,6 @@ describe('indicadores', () => {
   it('resume o setor por situação das empresas', () => {
     const [summary] = computeSectorSummaries([sector], overviews)
     expect(summary).toMatchObject({ total: 3, regular: 1, atencao: 1, pendencia: 1 })
-  })
-
-  it('ordena "Atenção hoje" pelas situações mais críticas', () => {
-    const list = buildAttentionList(overviews)
-    expect(list.map((i) => i.message)).toEqual([
-      'a vencida há 3 dias',
-      'b vence em 5 dias',
-      'a vence em 20 dias',
-      'b vence em 1 mês e 14 dias',
-    ])
-    expect(list.map((i) => i.tone)).toEqual(['danger', 'orange', 'yellow', 'yellow'])
   })
 
   it('calcula o próximo vencimento ignorando licenças não aplicáveis', () => {

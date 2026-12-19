@@ -1,5 +1,4 @@
 import { evaluateCompanyHealth } from './company-health'
-import { formatExpirationSpan } from './dates'
 import { COMPANY_HEALTH_LABEL } from './labels'
 import { resolveLicenseStatus, type LicenseEvaluation } from './license-status'
 import { calculateRegularityIndex } from './regularity'
@@ -7,7 +6,6 @@ import type {
   Company,
   CompanyHealth,
   CompanyLicense,
-  ExpirationLevel,
   ISODate,
   LicenseType,
   Sector,
@@ -212,95 +210,4 @@ export function computeSectorSummaries(
       sector,
       ...countHealth(overviews.filter((o) => o.monitored && o.company.sectorId === sector.id)),
     }))
-}
-
-export type AttentionTone = 'danger' | 'orange' | 'yellow'
-
-export interface AttentionItem {
-  key: string
-  companyId: string
-  companyName: string
-  companyLicenseId: string
-  licenseName: string
-  message: string
-  tone: AttentionTone
-  rank: number
-  daysRemaining: number | null
-}
-
-function plural(n: number, one: string, many: string) {
-  return `${n} ${n === 1 ? one : many}`
-}
-
-/** "3 meses e 5 dias" pelo calendário quando há data; senão, só os dias. */
-function span(expiresAt: ISODate | null, days: number): string {
-  return expiresAt ? formatExpirationSpan(expiresAt, days) : plural(Math.abs(days), 'dia', 'dias')
-}
-
-function expirationMessage(short: string, days: number, expiresAt: ISODate | null): string {
-  if (days === 0) return `${short} vence hoje`
-  if (days === 1) return `${short} vence amanhã`
-  return `${short} vence em ${span(expiresAt, days)}`
-}
-
-const LEVEL_RANK: Partial<Record<ExpirationLevel, number>> = {
-  critico: 1,
-  atencao_alta: 3,
-  atencao: 4,
-  atencao_preventiva: 6,
-}
-
-type AttentionDescription = Pick<AttentionItem, 'message' | 'tone' | 'rank' | 'daysRemaining'>
-
-function describe(e: EvaluatedLicense): AttentionDescription | null {
-  const { evaluation, type } = e
-  const short = type.shortName
-  const days = evaluation.daysRemaining
-  switch (evaluation.status) {
-    case 'vencida':
-      return {
-        message: days !== null && days < 0 ? `${short} vencida há ${span(e.license.expiresAt, days)}` : `${short} vencida`,
-        tone: 'danger',
-        rank: 0,
-        daysRemaining: days,
-      }
-    case 'pendente':
-      return { message: `${short} pendente de regularização`, tone: 'danger', rank: 2, daysRemaining: days }
-    case 'atencao': {
-      const rank = LEVEL_RANK[evaluation.level] ?? 6
-      return { message: expirationMessage(short, days ?? 0, e.license.expiresAt), tone: rank <= 3 ? 'orange' : 'yellow', rank, daysRemaining: days }
-    }
-    case 'em_renovacao':
-      return { message: `${short} em renovação`, tone: 'yellow', rank: 5, daysRemaining: days }
-    case 'em_analise':
-      return { message: `${short} com aplicabilidade em análise`, tone: 'yellow', rank: 7, daysRemaining: days }
-    default:
-      return null
-  }
-}
-
-/** Situações prioritárias do dia, das mais críticas para as menos críticas. */
-export function buildAttentionList(overviews: readonly CompanyOverview[]): AttentionItem[] {
-  const items: AttentionItem[] = []
-  for (const o of overviews) {
-    if (!o.monitored) continue
-    for (const e of o.licenses) {
-      const d = describe(e)
-      if (!d) continue
-      items.push({
-        ...d,
-        key: e.license.id,
-        companyId: o.company.id,
-        companyName: o.company.tradeName || o.company.legalName,
-        companyLicenseId: e.license.id,
-        licenseName: e.type.name,
-      })
-    }
-  }
-  return items.sort(
-    (a, b) =>
-      a.rank - b.rank ||
-      (a.daysRemaining ?? Number.MAX_SAFE_INTEGER) - (b.daysRemaining ?? Number.MAX_SAFE_INTEGER) ||
-      a.companyName.localeCompare(b.companyName, 'pt-BR'),
-  )
 }

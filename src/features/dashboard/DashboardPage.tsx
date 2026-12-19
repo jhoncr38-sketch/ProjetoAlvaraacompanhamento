@@ -3,10 +3,9 @@ import { useSearchParams } from 'react-router'
 import { usePageMeta } from '@/app/page-meta'
 import { ErrorState, Skeleton } from '@/components/ui/States'
 import { brand } from '@/config/brand'
-import { buildAttentionList, computeDashboardMetrics, computeSectorSummaries } from '@/domain/monitoring'
+import { computeDashboardMetrics, computeSectorSummaries } from '@/domain/monitoring'
 import { useMonitor } from '@/hooks/queries'
 import { MonitorWorkspace } from '../sectors/MonitorWorkspace'
-import { AttentionToday } from './AttentionToday'
 import { KpiCards } from './KpiCards'
 import { SECTOR_GRID, SectorCards, sectorGridStyle } from './SectorCards'
 
@@ -17,7 +16,6 @@ export function DashboardPage() {
 
   const metrics = useMemo(() => (overviews && catalog ? computeDashboardMetrics(overviews, catalog.settings) : undefined), [overviews, catalog])
   const summaries = useMemo(() => (overviews && catalog ? computeSectorSummaries(catalog.sectors, overviews) : []), [overviews, catalog])
-  const attention = useMemo(() => (overviews ? buildAttentionList(overviews) : []), [overviews])
 
   const selectedSlug = params.get('setor') ?? summaries[0]?.sector.slug ?? null
   const sector = summaries.find((s) => s.sector.slug === selectedSlug)?.sector ?? summaries[0]?.sector
@@ -27,8 +25,6 @@ export function DashboardPage() {
   return (
     <div className="flex flex-col gap-[14px] pt-[2px]">
       <KpiCards metrics={metrics} />
-
-      {overviews ? <AttentionToday items={attention} /> : <Skeleton className="h-[104px] rounded-xl" />}
 
       {summaries.length === 0 ? (
         <div className={SECTOR_GRID} style={sectorGridStyle(5)}>
