@@ -32,6 +32,10 @@ describe('dados de demonstração', () => {
       ['Advocacia', 8, 1, 1, 6],
       ['Indústria', 7, 3, 2, 2],
       ['Pet Shop', 11, 0, 1, 10],
+      ['Construção Civil', 0, 0, 0, 0],
+      ['Comércio', 0, 0, 0, 0],
+      ['Transporte', 0, 0, 0, 0],
+      ['Telecomunicações', 0, 0, 0, 0],
     ])
   })
 

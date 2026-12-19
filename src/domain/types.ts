@@ -54,8 +54,8 @@ export type AlertStatus = 'aberto' | 'lido' | 'resolvido'
 export type IntegrationStatus = 'pendente' | 'ativa' | 'inativa' | 'erro'
 export type AgencyScope = 'municipal' | 'estadual' | 'federal' | 'conselho'
 
-export type SectorColor = 'orange' | 'green' | 'purple' | 'blue' | 'pink' | 'slate'
-export type SectorIcon = 'utensils' | 'stethoscope' | 'scale' | 'factory' | 'paw' | 'store'
+export type SectorColor = 'orange' | 'green' | 'purple' | 'blue' | 'pink' | 'amber' | 'lime' | 'indigo' | 'cyan' | 'slate'
+export type SectorIcon = 'utensils' | 'stethoscope' | 'scale' | 'factory' | 'paw' | 'hardhat' | 'basket' | 'truck' | 'tower' | 'store'
 
 export type NotificationChannelKind = 'interna' | 'email' | 'whatsapp'
 export type NotificationTemplateCode = 'd90' | 'd60' | 'd30' | 'd15' | 'd7' | 'vencida'

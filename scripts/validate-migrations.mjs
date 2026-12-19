@@ -78,11 +78,11 @@ const one = async (sql, params) => (await db.query(sql, params)).rows[0]
 const count = async (sql, params) => Number(Object.values(await one(sql, params))[0])
 
 console.log('\nCatálogo')
-await expectOk('5 setores, 11 licenças, 8 fontes pendentes, 17 CNAEs, 4 configurações', async () => {
-  assert((await count('select count(*) from public.sectors')) === 5, 'setores')
-  assert((await count('select count(*) from public.license_types')) === 11, 'licenças')
-  assert((await count("select count(*) from public.integration_providers where status = 'pendente'")) === 8, 'fontes')
-  assert((await count('select count(*) from public.cnaes')) === 17, 'cnaes')
+await expectOk('9 setores, 14 licenças, 11 fontes pendentes, 30 CNAEs, 4 configurações', async () => {
+  assert((await count('select count(*) from public.sectors')) === 9, 'setores')
+  assert((await count('select count(*) from public.license_types')) === 14, 'licenças')
+  assert((await count("select count(*) from public.integration_providers where status = 'pendente'")) === 11, 'fontes')
+  assert((await count('select count(*) from public.cnaes')) === 30, 'cnaes')
   assert((await count('select count(*) from public.system_settings')) === 4, 'configurações')
 })
 

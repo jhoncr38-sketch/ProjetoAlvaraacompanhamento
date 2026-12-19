@@ -57,8 +57,10 @@ function Stat({ tone, glyph, value, one, many, className, title }: {
 export const SECTOR_GRID =
   'grid grid-cols-1 gap-[14px] min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[repeat(var(--sector-cols),minmax(0,1fr))]'
 
+/** Até 6 setores numa linha; acima disso, duas linhas equilibradas (9 setores → 5 + 4). */
 export function sectorGridStyle(count: number): CSSProperties {
-  return { '--sector-cols': Math.min(Math.max(count, 1), 6) } as CSSProperties
+  const n = Math.max(count, 1)
+  return { '--sector-cols': n <= 6 ? n : Math.ceil(n / 2) } as CSSProperties
 }
 
 /** O card inteiro seleciona o setor (clique, Enter ou Espaço). */

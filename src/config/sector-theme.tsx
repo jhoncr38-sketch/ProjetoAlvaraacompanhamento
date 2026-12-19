@@ -1,4 +1,4 @@
-import { Scale, Stethoscope, Store, Utensils } from 'lucide-react'
+import { HardHat, RadioTower, Scale, ShoppingBasket, Stethoscope, Store, Truck, Utensils } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { SolidFactoryIcon, SolidPawIcon } from '@/components/ui/SolidIcons'
 import type { SectorColor, SectorIcon } from '@/domain/types'
@@ -55,6 +55,38 @@ export const SECTOR_THEMES: Record<SectorColor, SectorTheme> = {
     banner: 'bg-[#f04a95]',
     circle: 'bg-[#ec2a85]/95',
   },
+  amber: {
+    button: 'bg-sector-amber hover:bg-[#bd7703]',
+    text: 'text-sector-amber',
+    soft: 'bg-[#fdf1d6]',
+    ring: 'ring-[#f1c35f]',
+    banner: 'bg-[#d98a04]',
+    circle: 'bg-[#e0920a]/95',
+  },
+  lime: {
+    button: 'bg-sector-lime hover:bg-[#4f820e]',
+    text: 'text-sector-lime',
+    soft: 'bg-[#e8f3d6]',
+    ring: 'ring-[#a9d16b]',
+    banner: 'bg-[#4f8a10]',
+    circle: 'bg-[#5f9a12]/95',
+  },
+  indigo: {
+    button: 'bg-sector-indigo hover:bg-[#3f37b0]',
+    text: 'text-sector-indigo',
+    soft: 'bg-[#e6e5fa]',
+    ring: 'ring-[#a5a0ec]',
+    banner: 'bg-[#3f37b0]',
+    circle: 'bg-[#4f46c8]/95',
+  },
+  cyan: {
+    button: 'bg-sector-cyan hover:bg-[#077a96]',
+    text: 'text-sector-cyan',
+    soft: 'bg-[#d9f1f7]',
+    ring: 'ring-[#78c9dd]',
+    banner: 'bg-[#0a7f9c]',
+    circle: 'bg-[#0891b2]/95',
+  },
   slate: {
     button: 'bg-slate-600 hover:bg-slate-700',
     text: 'text-slate-600',
@@ -73,6 +105,10 @@ export const SECTOR_ICONS: Record<SectorIcon, SectorIconComponent> = {
   scale: Scale,
   factory: SolidFactoryIcon,
   paw: SolidPawIcon,
+  hardhat: HardHat,
+  basket: ShoppingBasket,
+  truck: Truck,
+  tower: RadioTower,
   store: Store,
 }
 

@@ -29,6 +29,10 @@ export const SECTOR_SEEDS: SectorSeed[] = [
   { slug: 'advocacia', name: 'Advocacia', color: 'purple', icon: 'scale', coverImageUrl: '/sectors/advocacia.webp', sortOrder: 3 },
   { slug: 'industria', name: 'Indústria', color: 'blue', icon: 'factory', coverImageUrl: '/sectors/industria.webp', sortOrder: 4 },
   { slug: 'pet-shop', name: 'Pet Shop', color: 'pink', icon: 'paw', coverImageUrl: '/sectors/pet-shop.webp', sortOrder: 5 },
+  { slug: 'construcao-civil', name: 'Construção Civil', color: 'amber', icon: 'hardhat', coverImageUrl: '/sectors/construcao-civil.webp', sortOrder: 6 },
+  { slug: 'comercio', name: 'Comércio', color: 'lime', icon: 'basket', coverImageUrl: '/sectors/comercio.webp', sortOrder: 7 },
+  { slug: 'transporte', name: 'Transporte', color: 'indigo', icon: 'truck', coverImageUrl: '/sectors/transporte.webp', sortOrder: 8 },
+  { slug: 'telecomunicacoes', name: 'Telecomunicações', color: 'cyan', icon: 'tower', coverImageUrl: '/sectors/telecomunicacoes.webp', sortOrder: 9 },
 ]
 
 export interface ProviderSeed {
@@ -49,6 +53,9 @@ export const PROVIDER_SEEDS: ProviderSeed[] = [
   { code: 'cnes', name: 'CNES', shortName: 'CNES', agency: 'Ministério da Saúde', status: 'pendente' },
   { code: 'oab', name: 'OAB', shortName: 'OAB', agency: 'Ordem dos Advogados do Brasil', status: 'pendente' },
   { code: 'crmv', name: 'CRMV', shortName: 'CRMV', agency: 'Conselho Regional de Medicina Veterinária', status: 'pendente' },
+  { code: 'crea', name: 'CREA', shortName: 'CREA', agency: 'Conselho Regional de Engenharia e Agronomia', status: 'pendente' },
+  { code: 'antt', name: 'ANTT', shortName: 'ANTT', agency: 'Agência Nacional de Transportes Terrestres', status: 'pendente' },
+  { code: 'anatel', name: 'Anatel', shortName: 'Anatel', agency: 'Agência Nacional de Telecomunicações', status: 'pendente' },
 ]
 
 export interface LicenseTypeSeed {
@@ -74,6 +81,9 @@ export const LICENSE_TYPE_SEEDS: LicenseTypeSeed[] = [
   { code: 'crmv', name: 'Registro no CRMV', shortName: 'CRMV', agency: 'CRMV-PI', agencyScope: 'conselho', defaultProviderCode: 'crmv', hasExpiration: true, sortOrder: 9 },
   { code: 'responsavel_tecnico', name: 'Responsável Técnico', shortName: 'Resp. Técnico', agency: 'Conselho de classe', agencyScope: 'conselho', defaultProviderCode: null, hasExpiration: true, sortOrder: 10 },
   { code: 'conselho_profissional', name: 'Conselho Profissional', shortName: 'Conselho', agency: 'Conselho de classe', agencyScope: 'conselho', defaultProviderCode: null, hasExpiration: true, sortOrder: 11 },
+  { code: 'crea', name: 'Registro no CREA', shortName: 'CREA', agency: 'CREA-PI', agencyScope: 'conselho', defaultProviderCode: 'crea', hasExpiration: true, sortOrder: 12 },
+  { code: 'antt', name: 'Registro na ANTT (RNTRC)', shortName: 'ANTT', agency: 'ANTT', agencyScope: 'federal', defaultProviderCode: 'antt', hasExpiration: true, sortOrder: 13 },
+  { code: 'anatel', name: 'Autorização da Anatel', shortName: 'Anatel', agency: 'Anatel', agencyScope: 'federal', defaultProviderCode: 'anatel', hasExpiration: false, sortOrder: 14 },
 ]
 
 export interface SectorRuleSeed {
@@ -127,6 +137,31 @@ export const SECTOR_RULE_SEEDS: SectorRuleSeed[] = [
   { sector: 'pet-shop', license: 'ambiental', applicability: EA, showInTable: false },
   { sector: 'pet-shop', license: 'responsavel_tecnico', applicability: EA, showInTable: false },
   { sector: 'pet-shop', license: 'acessibilidade', applicability: EA, showInTable: true, notes: 'Confirmar a exigência municipal conforme o imóvel e a atividade.' },
+
+  { sector: 'construcao-civil', license: 'alvara', applicability: A, showInTable: true },
+  { sector: 'construcao-civil', license: 'bombeiros', applicability: A, showInTable: true },
+  { sector: 'construcao-civil', license: 'crea', applicability: A, showInTable: true, notes: 'Registro da empresa no conselho (ou no CAU, quando for de arquitetura).' },
+  { sector: 'construcao-civil', license: 'ambiental', applicability: EA, showInTable: true, notes: 'Depende do porte da obra e da atividade.' },
+  { sector: 'construcao-civil', license: 'acessibilidade', applicability: EA, showInTable: true, notes: 'Confirmar a exigência municipal conforme o imóvel e a atividade.' },
+  { sector: 'construcao-civil', license: 'responsavel_tecnico', applicability: A, showInTable: false },
+
+  { sector: 'comercio', license: 'alvara', applicability: A, showInTable: true },
+  { sector: 'comercio', license: 'vigilancia', applicability: EA, showInTable: true, notes: 'Quando vender alimentos, medicamentos, cosméticos ou produtos de saúde.' },
+  { sector: 'comercio', license: 'bombeiros', applicability: A, showInTable: true },
+  { sector: 'comercio', license: 'ambiental', applicability: EA, showInTable: true, notes: 'Depende da atividade e do porte.' },
+  { sector: 'comercio', license: 'acessibilidade', applicability: EA, showInTable: true, notes: 'Confirmar a exigência municipal conforme o imóvel e a atividade.' },
+
+  { sector: 'transporte', license: 'alvara', applicability: A, showInTable: true },
+  { sector: 'transporte', license: 'bombeiros', applicability: A, showInTable: true },
+  { sector: 'transporte', license: 'antt', applicability: A, showInTable: true, notes: 'Transporte rodoviário remunerado de cargas (RNTRC).' },
+  { sector: 'transporte', license: 'ambiental', applicability: EA, showInTable: true, notes: 'Quando houver garagem, oficina, lavagem ou transporte de produtos perigosos.' },
+  { sector: 'transporte', license: 'acessibilidade', applicability: EA, showInTable: true, notes: 'Confirmar a exigência municipal conforme o imóvel e a atividade.' },
+
+  { sector: 'telecomunicacoes', license: 'alvara', applicability: A, showInTable: true },
+  { sector: 'telecomunicacoes', license: 'bombeiros', applicability: A, showInTable: true },
+  { sector: 'telecomunicacoes', license: 'anatel', applicability: A, showInTable: true, notes: 'Autorização do serviço prestado (ex.: SCM, internet).' },
+  { sector: 'telecomunicacoes', license: 'ambiental', applicability: EA, showInTable: true, notes: 'Quando houver torres ou estações rádio base (ERB).' },
+  { sector: 'telecomunicacoes', license: 'acessibilidade', applicability: EA, showInTable: true, notes: 'Confirmar a exigência municipal conforme o imóvel e a atividade.' },
 ]
 
 export interface CnaeSeed {
@@ -153,6 +188,19 @@ export const CNAE_SEEDS: CnaeSeed[] = [
   { code: '4789004', description: 'Comércio varejista de animais vivos e de artigos e alimentos para animais de estimação', sector: 'pet-shop' },
   { code: '7500100', description: 'Atividades veterinárias', sector: 'pet-shop' },
   { code: '9609208', description: 'Higiene e embelezamento de animais domésticos', sector: 'pet-shop' },
+  { code: '4120400', description: 'Construção de edifícios', sector: 'construcao-civil' },
+  { code: '4321500', description: 'Instalação e manutenção elétrica', sector: 'construcao-civil' },
+  { code: '4330499', description: 'Outras obras de acabamento da construção', sector: 'construcao-civil' },
+  { code: '4711302', description: 'Comércio varejista de mercadorias em geral, com predominância de produtos alimentícios - supermercados', sector: 'comercio' },
+  { code: '4712100', description: 'Comércio varejista de mercadorias em geral, com predominância de produtos alimentícios - minimercados, mercearias e armazéns', sector: 'comercio' },
+  { code: '4744099', description: 'Comércio varejista de materiais de construção em geral', sector: 'comercio' },
+  { code: '4781400', description: 'Comércio varejista de artigos do vestuário e acessórios', sector: 'comercio' },
+  { code: '4930201', description: 'Transporte rodoviário de carga, exceto produtos perigosos e mudanças, municipal', sector: 'transporte' },
+  { code: '4930202', description: 'Transporte rodoviário de carga, exceto produtos perigosos e mudanças, intermunicipal, interestadual e internacional', sector: 'transporte' },
+  { code: '4929901', description: 'Transporte rodoviário coletivo de passageiros, sob regime de fretamento, municipal', sector: 'transporte' },
+  { code: '6110801', description: 'Serviços de telefonia fixa comutada - STFC', sector: 'telecomunicacoes' },
+  { code: '6141800', description: 'Operadoras de televisão por assinatura por cabo', sector: 'telecomunicacoes' },
+  { code: '6190601', description: 'Provedores de acesso às redes de comunicações', sector: 'telecomunicacoes' },
 ]
 
 export interface CnaeLicenseRuleSeed {
@@ -168,6 +216,9 @@ export const CNAE_LICENSE_RULE_SEEDS: CnaeLicenseRuleSeed[] = [
   { cnae: '7500100', license: 'crmv', applicability: A, notes: 'Atividade veterinária.' },
   { cnae: '7500100', license: 'responsavel_tecnico', applicability: A, notes: 'Atividade veterinária.' },
   { cnae: '4789004', license: 'vigilancia', applicability: A, notes: 'Comércio de alimentos para animais.' },
+  { cnae: '4711302', license: 'vigilancia', applicability: A, notes: 'Comércio de alimentos.' },
+  { cnae: '4712100', license: 'vigilancia', applicability: A, notes: 'Comércio de alimentos.' },
+  { cnae: '4929901', license: 'antt', applicability: EA, notes: 'Fretamento municipal: confirmar o órgão competente (municipal, estadual ou ANTT).' },
 ]
 
 export interface RiskClassificationSeed {
