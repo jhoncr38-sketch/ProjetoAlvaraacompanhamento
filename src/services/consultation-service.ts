@@ -131,6 +131,8 @@ export async function registerConsultation(
       documentNumber: snapshot.documentNumber ?? license.documentNumber,
       protocolNumber: snapshot.protocolNumber ?? license.protocolNumber,
       providerCode: input.providerCode ?? license.providerCode,
+      // Registrar a situação no órgão confirma que a licença se aplica à empresa.
+      ...(license.applicability === 'em_analise' ? { applicability: 'aplicavel' as const } : {}),
     }
     if (detection.changed && changeId && previous) {
       alerts.push(

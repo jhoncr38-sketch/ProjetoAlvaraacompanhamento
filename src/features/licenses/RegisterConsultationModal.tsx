@@ -257,6 +257,12 @@ export function RegisterConsultationModal({
 
           {form.outcome === 'sucesso' ? (
             <>
+              {selected?.license.applicability === 'em_analise' ? (
+                <p className="rounded-lg bg-primary-soft px-3 py-2 text-[12px] leading-snug text-ink sm:col-span-2">
+                  A aplicabilidade desta licença está <strong>em análise</strong>. Ao salvar a situação, ela passa a ser acompanhada como{' '}
+                  <strong>aplicável</strong> à empresa.
+                </p>
+              ) : null}
               <Field label="Situação" required error={errors.situation}>
                 {(p) => (
                   <Select {...p} value={form.situation} onChange={(e) => set('situation', e.target.value as LicenseSituation)}>

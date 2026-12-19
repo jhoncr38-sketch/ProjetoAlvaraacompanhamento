@@ -343,6 +343,7 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
               p_change: bundle.change ? { id: bundle.change.id, changes: bundle.change.changes } : null,
               p_license_update: u
                 ? {
+                    applicability: u.applicability ?? null,
                     situation: u.situation,
                     expires_at: u.expiresAt,
                     issued_at: u.issuedAt,

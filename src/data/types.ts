@@ -91,7 +91,7 @@ export type ConsultationRecord = Omit<LicenseConsultation, 'createdAt'>
 export type LicenseStateUpdate = Partial<
   Pick<
     CompanyLicense,
-    'situation' | 'expiresAt' | 'issuedAt' | 'documentNumber' | 'protocolNumber' | 'providerCode' | 'lastCheckedAt'
+    'applicability' | 'situation' | 'expiresAt' | 'issuedAt' | 'documentNumber' | 'protocolNumber' | 'providerCode' | 'lastCheckedAt'
   >
 > & { lastConsultationId: string }
 

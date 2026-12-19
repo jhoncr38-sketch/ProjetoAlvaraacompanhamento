@@ -69,6 +69,13 @@ describe('registro de consulta', () => {
     expect(updated?.lastConsultationId).toBe(result.consultation.id)
   })
 
+  it('registrar a situação confirma a licença que estava com aplicabilidade em análise', async () => {
+    const { license } = await licenseOf('Padaria Central LTDA', 'bombeiros')
+    await ds.licenses.update(license.id, { applicability: 'em_analise' })
+    await registerConsultation(ctx, input(license.id, { expiresAt: license.expiresAt }))
+    expect((await ds.licenses.get(license.id))?.applicability).toBe('aplicavel')
+  })
+
   it('consulta com erro fica no histórico mas não altera o estado da licença', async () => {
     const { license } = await licenseOf('Padaria Central LTDA', 'alvara')
     await registerConsultation(ctx, input(license.id, { outcome: 'erro', situation: null, errorMessage: 'Fonte fora do ar' }))

@@ -220,6 +220,17 @@ await expectError('gravação concorrente é recusada', () =>
   /CONCURRENT_UPDATE/,
 )
 
+await expectOk('registrar a situação confirma a licença com aplicabilidade em análise', async () => {
+  const C3 = '10000000-0000-4000-8000-000000000003'
+  await db.exec(`update public.company_licenses set applicability = 'em_analise' where id = '${license}'`)
+  const upd = JSON.stringify({ ...JSON.parse(update('vencida', '2026-11-20')), applicability: 'aplicavel' })
+  await as(COLAB, () =>
+    db.query('select public.record_consultation($1::jsonb, null, $2::jsonb, $3::jsonb, null, $4)', [consultation(C3, 'vencida', '2026-11-20'), upd, '[]', C2]),
+  )
+  const l = await one('select applicability, situation from public.company_licenses where id = $1', [license])
+  assert(l.applicability === 'aplicavel' && l.situation === 'vencida', JSON.stringify(l))
+})
+
 await expectOk('equipe não consegue editar consulta antiga (RLS)', async () => {
   await as(COLAB, () => db.exec(`update public.license_consultations set situation = 'regular' where id = '${C2}'`))
   assert((await one('select situation from public.license_consultations where id = $1', [C2])).situation === 'vencida', 'alterou')
