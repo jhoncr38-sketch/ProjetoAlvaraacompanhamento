@@ -12,7 +12,7 @@ import { formatCnpj, isCnpjChecksumValid, isCnpjShapeValid } from '@/domain/cnpj
 import { formatCnae } from '@/domain/format'
 import { APPLICABILITY_LABEL, COMPANY_STATUS_LABEL } from '@/domain/labels'
 import type { LicenseApplicability } from '@/domain/types'
-import { demoCnpjLookup, pendingCnpjLookup } from '@/integrations/cnpj/cnpj-lookup'
+import { cnpjLookupFor } from '@/integrations/cnpj/cnpj-lookup'
 import { suggestLicensesFor, suggestSectorForCnaes, toLicenseInputs } from '@/services/company-service'
 import { companySchema, parseCnaeList, UFS, valuesToInput, type CompanyFormValues } from './company-schema'
 
@@ -44,7 +44,7 @@ export function CompanyForm({
 }) {
   const ds = useDataSource()
   const toast = useToast()
-  const lookup = ds.mode === 'demo' ? demoCnpjLookup : pendingCnpjLookup
+  const lookup = cnpjLookupFor(ds.mode)
   const [lookingUp, setLookingUp] = useState(false)
   const [overrides, setOverrides] = useState<Record<string, LicenseApplicability>>({})
 
@@ -71,19 +71,30 @@ export function CompanyForm({
     setLookingUp(true)
     try {
       const data = await lookup.lookup(cnpj ?? '')
-      setValue('legalName', data.legalName, { shouldDirty: true })
-      setValue('tradeName', data.tradeName, { shouldDirty: true })
-      setValue('mainCnae', data.mainCnae ? formatCnae(data.mainCnae) : '', { shouldDirty: true })
-      setValue('secondaryCnaes', data.secondaryCnaes.map(formatCnae).join(', '), { shouldDirty: true })
-      setValue('street', data.address.street, { shouldDirty: true })
-      setValue('number', data.address.number, { shouldDirty: true })
-      setValue('district', data.address.district, { shouldDirty: true })
-      setValue('city', data.address.city, { shouldDirty: true })
+      // Campo que a fonte não informa não apaga o que já foi digitado.
+      const put = (name: Exclude<keyof CompanyFormValues, 'state' | 'status'>, value: string) => {
+        if (value) setValue(name, value, { shouldDirty: true })
+      }
+      put('legalName', data.legalName)
+      put('tradeName', data.tradeName)
+      put('mainCnae', data.mainCnae ? formatCnae(data.mainCnae) : '')
+      put('secondaryCnaes', data.secondaryCnaes.map(formatCnae).join(', '))
+      put('street', data.address.street)
+      put('number', data.address.number)
+      put('complement', data.address.complement)
+      put('district', data.address.district)
+      put('city', data.address.city)
       if ((UFS as readonly string[]).includes(data.address.state)) setValue('state', data.address.state as CompanyFormValues['state'], { shouldDirty: true })
-      setValue('zipCode', data.address.zipCode, { shouldDirty: true })
-      setValue('phone', data.phone, { shouldDirty: true })
-      setValue('email', data.email, { shouldDirty: true })
-      toast.success('Dados preenchidos', lookup.available && ds.mode === 'demo' ? 'Dados fictícios de demonstração — revise antes de salvar.' : undefined)
+      put('zipCode', data.address.zipCode)
+      put('phone', data.phone)
+      put('email', data.email)
+      if (ds.mode === 'demo') {
+        toast.success('Dados preenchidos', 'Dados fictícios de demonstração — revise antes de salvar.')
+      } else if (data.situation && data.situation !== 'ATIVA') {
+        toast.error(`Situação na Receita: ${data.situation}`, 'Dados preenchidos, mas o CNPJ não está ATIVO na Receita Federal. Confira antes de salvar.')
+      } else {
+        toast.success('Dados preenchidos pela Receita Federal', 'Revise antes de salvar.')
+      }
     } catch (error) {
       toast.info('Preenchimento automático indisponível', errorMessage(error))
     } finally {

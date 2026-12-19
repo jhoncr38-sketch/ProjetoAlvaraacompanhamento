@@ -5,7 +5,7 @@ import { normalizeCnae } from '@/domain/format'
 import { normalizeSimulationCnaes } from '@/domain/simulation/engine'
 import type { AnswerValue, SimulationCnae, SimulationInput, SimulationResult, SimulationRun } from '@/domain/simulation/types'
 import type { Company } from '@/domain/types'
-import { demoCnpjLookup, pendingCnpjLookup } from '@/integrations/cnpj/cnpj-lookup'
+import { cnpjLookupFor } from '@/integrations/cnpj/cnpj-lookup'
 
 /** Licenças sempre exibidas no resultado, mesmo quando não há regra cadastrada para elas. */
 export const CORE_LICENSE_CODES = ['alvara', 'vigilancia', 'ambiental', 'bombeiros']
@@ -76,17 +76,17 @@ export type CnpjSearchResult =
 
 /**
  * CNPJ → empresa cadastrada (se houver) ou consulta de CNPJ.
- * A consulta externa reaproveita a integração do cadastro de empresas: fora do modo demonstração
- * ela continua "integração pendente" (nenhuma API foi presumida).
+ * A consulta externa reaproveita a integração do cadastro de empresas: dados fictícios na
+ * demonstração; com Supabase, os dados públicos da Receita Federal (BrasilAPI / Minha Receita).
  */
 export async function searchCnpjForSimulation(ds: DataSource, catalog: CatalogSnapshot, companies: readonly Company[], rawCnpj: string): Promise<CnpjSearchResult> {
   const cnpj = normalizeCnpj(rawCnpj)
   const company = companies.find((c) => c.cnpj === cnpj)
   if (company) return { kind: 'empresa', company, cnaes: companyCnaes(company, catalog) }
 
-  const provider = ds.mode === 'demo' ? demoCnpjLookup : pendingCnpjLookup
-  const data = await provider.lookup(cnpj)
-  const describe = (code: string) => catalog.cnaes.find((c) => normalizeCnae(c.code) === normalizeCnae(code))?.description ?? null
+  const data = await cnpjLookupFor(ds.mode).lookup(cnpj)
+  const describe = (code: string) =>
+    catalog.cnaes.find((c) => normalizeCnae(c.code) === normalizeCnae(code))?.description ?? data.cnaeDescriptions?.[normalizeCnae(code)] ?? null
   const codes = [data.mainCnae, ...data.secondaryCnaes].filter((c): c is string => !!c)
   return {
     kind: 'consulta',
