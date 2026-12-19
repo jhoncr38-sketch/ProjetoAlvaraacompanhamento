@@ -1,4 +1,4 @@
-import { CircleCheck, Info, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Clock, Info, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSession } from '@/app/session'
 import { Button } from '@/components/ui/Button'
@@ -26,6 +26,8 @@ function nowTime() {
 
 interface FormState {
   licenseId: string
+  /** 'agora': grava a data e hora do momento do salvamento; 'manual': usa os campos abaixo. */
+  when: 'agora' | 'manual'
   date: string
   time: string
   outcome: ConsultationOutcome
@@ -68,6 +70,7 @@ export function RegisterConsultationModal({
     const e = selectable.find((l) => l.license.id === licenseId) ?? selectable[0]
     return {
       licenseId: e?.license.id ?? '',
+      when: 'agora',
       date: todayISO(),
       time: nowTime(),
       outcome: 'sucesso',
@@ -106,8 +109,8 @@ export function RegisterConsultationModal({
   function validate(): boolean {
     const e: typeof errors = {}
     if (!form.licenseId) e.licenseId = 'Selecione a licença.'
-    if (!form.date) e.date = 'Informe a data.'
-    if (!form.time) e.time = 'Informe a hora.'
+    if (form.when === 'manual' && !form.date) e.date = 'Informe a data.'
+    if (form.when === 'manual' && !form.time) e.time = 'Informe a hora.'
     if (form.outcome === 'sucesso' && !form.situation) e.situation = 'Informe a situação encontrada.'
     if (form.outcome === 'erro' && !form.errorMessage.trim()) e.errorMessage = 'Descreva o erro.'
     if (form.expiresAt && form.issuedAt && form.expiresAt < form.issuedAt) e.expiresAt = 'A validade não pode ser anterior à emissão.'
@@ -123,7 +126,7 @@ export function RegisterConsultationModal({
     try {
       const r = await registerConsultation(ctx, {
         companyLicenseId: form.licenseId,
-        consultedAt: combineLocalDateTime(form.date, form.time),
+        consultedAt: form.when === 'agora' ? new Date().toISOString() : combineLocalDateTime(form.date, form.time),
         outcome: form.outcome,
         situation: form.outcome === 'sucesso' ? (form.situation as LicenseSituation) : null,
         expiresAt: form.expiresAt || null,
@@ -201,14 +204,42 @@ export function RegisterConsultationModal({
               </Select>
             )}
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Data" required error={errors.date}>
-              {(p) => <Input {...p} type="date" value={form.date} max={todayISO()} onChange={(e) => set('date', e.target.value)} />}
-            </Field>
-            <Field label="Hora" required error={errors.time}>
-              {(p) => <Input {...p} type="time" value={form.time} onChange={(e) => set('time', e.target.value)} />}
-            </Field>
-          </div>
+          {form.when === 'agora' ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-[12px] font-semibold text-ink-soft">Data e hora</span>
+              <div className="flex h-[34px] items-center justify-between gap-2 rounded-lg border border-[#d9e1ec] bg-hover px-3 text-[12.5px] text-ink">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Clock className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+                  <span className="truncate">No momento em que salvar</span>
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 text-[12px] font-semibold text-link hover:underline"
+                  onClick={() => setForm((f) => ({ ...f, when: 'manual', date: todayISO(), time: nowTime() }))}
+                >
+                  Informar outra
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Data" required error={errors.date}>
+                  {(p) => <Input {...p} type="date" value={form.date} max={todayISO()} onChange={(e) => set('date', e.target.value)} />}
+                </Field>
+                <Field label="Hora" required error={errors.time}>
+                  {(p) => <Input {...p} type="time" value={form.time} onChange={(e) => set('time', e.target.value)} />}
+                </Field>
+              </div>
+              <button
+                type="button"
+                className="self-start text-[12px] font-semibold text-link hover:underline"
+                onClick={() => setForm((f) => ({ ...f, when: 'agora' }))}
+              >
+                Usar o momento do salvamento
+              </button>
+            </div>
+          )}
           <fieldset className="flex flex-col gap-1">
             <legend className="mb-1 text-[12px] font-semibold text-ink-soft">Resultado da consulta</legend>
             <div className="flex h-[34px] gap-2">
