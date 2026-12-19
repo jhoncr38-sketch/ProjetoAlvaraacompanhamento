@@ -3,6 +3,7 @@ import { UFS } from '@/config/ufs'
 import type { CompanyInput } from '@/data/types'
 import { isCnpjShapeValid, normalizeCnpj } from '@/domain/cnpj'
 import { normalizeCnae } from '@/domain/format'
+import { normalizeRegistration } from '@/domain/portal-fees'
 import type { Company } from '@/domain/types'
 
 export { UFS }
@@ -20,6 +21,7 @@ export const companySchema = z.object({
   legalName: z.string().trim().min(2, 'Informe a razão social.'),
   tradeName: z.string().trim(),
   cnpj: z.string().refine(isCnpjShapeValid, 'Informe o CNPJ completo (14 caracteres).'),
+  municipalRegistration: z.string().refine((v) => normalizeRegistration(v).length <= 20, 'Inscrição municipal com até 20 letras ou números.'),
   mainCnae: z.string().refine(cnae, 'CNAE com 7 dígitos (ex.: 5611-2/01).'),
   secondaryCnaes: z
     .string()
@@ -49,6 +51,7 @@ export function emptyCompanyValues(sectorId = ''): CompanyFormValues {
     legalName: '',
     tradeName: '',
     cnpj: '',
+    municipalRegistration: '',
     mainCnae: '',
     secondaryCnaes: '',
     sectorId,
@@ -72,6 +75,7 @@ export function companyToValues(c: Company): CompanyFormValues {
     legalName: c.legalName,
     tradeName: c.tradeName,
     cnpj: c.cnpj,
+    municipalRegistration: c.municipalRegistration,
     mainCnae: c.mainCnae ?? '',
     secondaryCnaes: c.secondaryCnaes.join(', '),
     sectorId: c.sectorId,
@@ -95,6 +99,7 @@ export function valuesToInput(v: CompanyFormValues, photoUrl: string | null): Co
     legalName: v.legalName,
     tradeName: v.tradeName,
     cnpj: normalizeCnpj(v.cnpj),
+    municipalRegistration: normalizeRegistration(v.municipalRegistration),
     sectorId: v.sectorId,
     mainCnae: v.mainCnae.trim() ? normalizeCnae(v.mainCnae) : null,
     secondaryCnaes: parseCnaeList(v.secondaryCnaes),

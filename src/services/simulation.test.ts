@@ -386,7 +386,7 @@ describe('atualização dos dados de demonstração', () => {
     expect(rules.classifications).toHaveLength(9)
     expect(rules.legislations.some((l) => l.title.includes('EXEMPLO FICTÍCIO'))).toBe(true)
     expect(rules.annexes.length).toBeGreaterThan(0)
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(7)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(8)
   })
 
   it('versão 6: ganha os setores novos e a lista de taxas, sem mexer nas empresas nem no catálogo existente', async () => {
@@ -419,7 +419,7 @@ describe('atualização dos dados de demonstração', () => {
     expect(cat.sectorLicenseRules.some((r) => r.sectorId === transporte.id && r.licenseTypeId === antt.id)).toBe(true)
     expect(cat.cnaes.some((c) => c.code === '4930202')).toBe(true)
     expect(await upgraded.fees.list()).toEqual([])
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(7)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(8)
   })
 
   it('versão 5: só liga a coluna da Acessibilidade e preserva as importações já aprovadas', async () => {

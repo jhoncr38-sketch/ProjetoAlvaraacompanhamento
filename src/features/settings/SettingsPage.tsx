@@ -15,11 +15,12 @@ import { IntegrationsSection } from './sections/IntegrationsSection'
 import { JobSection } from './sections/JobSection'
 import { LicenseTypesSection } from './sections/LicenseTypesSection'
 import { NotificationsSection } from './sections/NotificationsSection'
+import { PortalSection } from './sections/PortalSection'
 import { RulesSection } from './sections/rules/RulesSection'
 import { SectorRulesSection } from './sections/SectorRulesSection'
 import { UsersSection } from './sections/UsersSection'
 
-type SectionId = 'vencimentos' | 'indice' | 'licencas' | 'setores' | 'regras' | 'cnae' | 'integracoes' | 'notificacoes' | 'rotina' | 'usuarios' | 'auditoria' | 'demo'
+type SectionId = 'vencimentos' | 'indice' | 'licencas' | 'setores' | 'regras' | 'cnae' | 'integracoes' | 'prefeitura' | 'notificacoes' | 'rotina' | 'usuarios' | 'auditoria' | 'demo'
 
 export function SettingsPage() {
   usePageMeta('Configurações', 'Regras de vencimento, perfis de licenciamento, integrações e acesso')
@@ -37,6 +38,7 @@ export function SettingsPage() {
     { id: 'cnae', label: 'Matriz CNAE → setor', visible: true },
     { id: 'regras', label: 'Legislação', visible: true },
     { id: 'integracoes', label: 'Integrações', visible: true },
+    { id: 'prefeitura', label: 'Prefeitura (taxas)', visible: true },
     { id: 'notificacoes', label: 'Notificações', visible: true },
     { id: 'rotina', label: 'Rotina automática', visible: true },
     { id: 'usuarios', label: 'Usuários e perfis', visible: true },
@@ -85,6 +87,7 @@ export function SettingsPage() {
         {section === 'cnae' && <CnaeSection catalog={catalog} readOnly={readOnly} />}
         {section === 'regras' && <RulesSection catalog={catalog} readOnly={readOnly} />}
         {section === 'integracoes' && <IntegrationsSection catalog={catalog} readOnly={readOnly} />}
+        {section === 'prefeitura' && <PortalSection catalog={catalog} readOnly={readOnly} />}
         {section === 'notificacoes' && <NotificationsSection catalog={catalog} readOnly={readOnly} />}
         {section === 'rotina' && <JobSection />}
         {section === 'usuarios' && <UsersSection readOnly={!can('users:manage')} />}

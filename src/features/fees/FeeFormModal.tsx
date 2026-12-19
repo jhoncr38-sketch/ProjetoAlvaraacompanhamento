@@ -8,7 +8,8 @@ import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import type { FeeInput } from '@/data/types'
 import { todayISO } from '@/domain/dates'
-import { FEE_STATUS_LABEL, feeDatesError, parseMoney } from '@/domain/fees'
+import { FEE_STATUS_LABEL, feeDatesError, formatMoney, parseMoney } from '@/domain/fees'
+import { formatDateTime } from '@/domain/format'
 import type { CompanyOverview } from '@/domain/monitoring'
 import type { CompanyFee, FeeStatus } from '@/domain/types'
 import { useInvalidate } from '@/hooks/queries'
@@ -43,6 +44,38 @@ function initialState(fee: CompanyFee | null, companyId: string): FormState {
   }
 }
 
+/** Dados que vieram do extrato da Prefeitura (somente leitura). Campo que o portal não mostrou aparece como "—". */
+function PortalFacts({ fee }: { fee: CompanyFee }) {
+  const money = (v: number | null) => (v === null ? '—' : formatMoney(v))
+  const rows: [string, string][] = [
+    ['Tributo', fee.taxName ?? '—'],
+    ['Exercício', fee.fiscalYear === null ? '—' : String(fee.fiscalYear)],
+    ['Parcela', fee.installment ?? '—'],
+    ['Cód. lançamento', fee.entryCode ?? '—'],
+    ['Inscrição municipal', fee.municipalRegistration || '—'],
+    ['Vlr lançado', money(fee.launchedAmount)],
+    ['Vlr atualizado', money(fee.updatedAmount)],
+    ['Jur/Mul/Desc', money(fee.chargesAmount)],
+    ['Total', money(fee.amount)],
+    ['Dias em atraso', fee.daysOverdue === null ? '—' : String(fee.daysOverdue)],
+    ['Situação no portal', fee.municipalStatus ?? '—'],
+    ['Atualizado em', fee.portalUpdatedAt ? formatDateTime(fee.portalUpdatedAt) : '—'],
+  ]
+  return (
+    <section aria-label="Dados da Prefeitura" className="rounded-xl border border-[#e3e9f2] bg-[#f8fafd] px-3 py-2.5 sm:col-span-2">
+      <h3 className="mb-1.5 text-[12px] font-semibold text-ink-soft">Dados da Prefeitura (extrato)</h3>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] sm:grid-cols-3">
+        {rows.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-muted">{label}</dt>
+            <dd className="tabular truncate font-medium text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
 /** Cadastro e edição de uma taxa. Em edição, permite excluir. */
 export function FeeFormModal({
   open,
@@ -68,6 +101,9 @@ export function FeeFormModal({
   const [errors, setErrors] = useState<Errors>({})
   const [saving, setSaving] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  /** Taxa do extrato: empresa, descrição, valor e vencimento vêm da Prefeitura e não se editam aqui. */
+  const fromPortal = fee?.origin === 'prefeitura'
+  const portalHint = fromPortal ? 'Vem do extrato da Prefeitura' : undefined
 
   useEffect(() => {
     if (!open) return
@@ -173,7 +209,9 @@ export function FeeFormModal({
       footer={
         confirmingDelete ? (
           <>
-            <span className="mr-auto self-center text-[13px] text-danger-ink">Excluir esta taxa? Não dá para desfazer.</span>
+            <span className="mr-auto self-center text-[13px] text-danger-ink">
+              {fromPortal ? 'Excluir esta taxa? Se ela continuar no extrato, volta na próxima busca.' : 'Excluir esta taxa? Não dá para desfazer.'}
+            </span>
             <Button variant="secondary" onClick={() => setConfirmingDelete(false)} disabled={saving}>
               Não
             </Button>
@@ -200,9 +238,9 @@ export function FeeFormModal({
     >
       <form id="fee-form" onSubmit={onSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2" noValidate>
         {!fixedCompanyId && (
-          <Field label="Empresa" required error={errors.companyId} className="sm:col-span-2">
+          <Field label="Empresa" required error={errors.companyId} hint={portalHint} className="sm:col-span-2">
             {(p) => (
-              <Select {...p} value={form.companyId} onChange={(e) => setForm((f) => ({ ...f, companyId: e.target.value, companyLicenseId: '' }))}>
+              <Select {...p} disabled={fromPortal} value={form.companyId} onChange={(e) => setForm((f) => ({ ...f, companyId: e.target.value, companyLicenseId: '' }))}>
                 <option value="">Selecione…</option>
                 {sortedCompanies.map((o) => (
                   <option key={o.company.id} value={o.company.id}>
@@ -226,15 +264,16 @@ export function FeeFormModal({
             </Select>
           )}
         </Field>
-        <Field label="Descrição" required error={errors.description} className="sm:col-span-2">
-          {(p) => <Input {...p} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Ex.: Taxa de renovação do Alvará 2027" maxLength={160} />}
+        <Field label="Descrição" required error={errors.description} hint={portalHint} className="sm:col-span-2">
+          {(p) => <Input {...p} readOnly={fromPortal} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Ex.: Taxa de renovação do Alvará 2027" maxLength={160} />}
         </Field>
         <Field label="Valor (R$)" error={errors.amount}>
-          {(p) => <Input {...p} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} placeholder="0,00" />}
+          {(p) => <Input {...p} readOnly={fromPortal} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} placeholder="0,00" />}
         </Field>
         <Field label="Vencimento" required error={errors.dueDate}>
-          {(p) => <Input {...p} type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} />}
+          {(p) => <Input {...p} readOnly={fromPortal} type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} />}
         </Field>
+        {fromPortal && fee && <PortalFacts fee={fee} />}
 
         <fieldset className="sm:col-span-2">
           <legend className="mb-1 text-[12px] font-semibold text-ink-soft">Situação</legend>

@@ -2,10 +2,11 @@ import { deserializeDb, serializeDb } from './compact-storage'
 import type { AlertDraft } from '@/domain/alert-rules'
 import { todayISO } from '@/domain/dates'
 import { feeDatesError } from '@/domain/fees'
+import { DEFAULT_PORTAL_TAX_NAMES, importSummary, isJobActive, normalizeRegistration, planPortalImport, portalFeeFields, portalFeeLabel, searchBlockReason } from '@/domain/portal-fees'
 import { formatCnae, normalizeCnae } from '@/domain/format'
 import { normalizeCnpj } from '@/domain/cnpj'
 import { can, type Permission } from '@/domain/permissions'
-import type { Alert, AuditLog, Company, CompanyLicense, LicenseConsultation, UserProfile, UserRole } from '@/domain/types'
+import type { Alert, AuditLog, Company, CompanyLicense, FeeReview, LicenseConsultation, PortalFeeItem, PortalFeeJob, UserProfile, UserRole } from '@/domain/types'
 import { AppError } from '../errors'
 import type {
   AlertFilter,
@@ -18,6 +19,7 @@ import type {
   FeeInput,
   SearchResult,
 } from '../types'
+import { addPortalDemo, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
 import { addMissingCatalog, createDemoDatabase } from './demo-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
 import { createMockSimulationRepository } from './mock-simulation-repository'
@@ -31,6 +33,8 @@ export interface MockDataSourceOptions {
   latencyMs?: number
   storage?: Storage | null
   today?: () => string
+  /** Tempo de cada etapa do robô simulado da Prefeitura (padrão 700 ms; 0 nos testes). */
+  robotStepMs?: number
 }
 
 const uid = () => crypto.randomUUID()
@@ -75,6 +79,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
   const latency = options.latencyMs ?? 150
   const storage = options.storage === undefined ? defaultStorage() : options.storage
   const today = options.today ?? (() => todayISO())
+  const robotStepMs = options.robotStepMs ?? 700
   const listeners = new Set<(user: UserProfile | null) => void>()
 
   function load(): MockDb {
@@ -92,6 +97,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         if (parsed.version === 5) parsed = { ...showAccessibilityColumn(parsed), version: 6 }
         // v6 → v7: setores e licenças novos do catálogo e a lista de taxas (começa vazia).
         if (parsed.version === 6) parsed = { ...addMissingCatalog(parsed), fees: parsed.fees ?? [], version: 7 }
+        // v7 → v8: busca de taxas na Prefeitura (inscrição municipal, acessos, buscas e revisão).
+        if (parsed.version === 7) parsed = { ...addPortalDemo(parsed), version: 8 }
         if (parsed.version === MOCK_DB_VERSION) return parsed
       }
     } catch {
@@ -253,6 +260,140 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     return { fileName: file.name, mimeType: file.type || null, sizeBytes: file.size, dataUrl: await fileToDataUrl(file) }
   }
 
+  // --- Busca na Prefeitura (demonstração): robô SIMULADO, extrato fictício -----------------------
+  function insertPortalFee(companyId: string, item: PortalFeeItem): StoredFee {
+    const now = nowISO()
+    const fee: StoredFee = {
+      id: uid(),
+      companyId,
+      companyLicenseId: null,
+      description: portalFeeLabel(item.taxName ?? 'Taxa', item.fiscalYear ?? 0, item.installment ?? '—'),
+      amount: item.total ?? null,
+      dueDate: item.dueDate ?? today(),
+      status: 'a_enviar',
+      sentAt: null,
+      paidAt: null,
+      notes: null,
+      fileName: null,
+      mimeType: null,
+      sizeBytes: null,
+      storagePath: null,
+      createdAt: now,
+      updatedAt: now,
+      dataUrl: null,
+      ...portalFeeFields(item),
+      portalUpdatedAt: now,
+    }
+    db.fees.unshift(fee)
+    audit({ action: 'insert', tableName: 'company_fees', recordId: fee.id, companyId, oldValues: null, newValues: { descricao: fee.description, valor: fee.amount, vencimento: fee.dueDate, origem: 'prefeitura' } })
+    return fee
+  }
+
+  function applyPortalImport(job: PortalFeeJob, registration: string, items: PortalFeeItem[], complete: boolean) {
+    const plan = planPortalImport({
+      job,
+      registration,
+      items,
+      complete,
+      fees: db.fees.filter((f) => f.companyId === job.companyId),
+      reviews: db.feeReviews.filter((r) => r.companyId === job.companyId),
+      acceptedNames: db.settings.portalFeeTaxNames ?? DEFAULT_PORTAL_TAX_NAMES,
+    })
+    for (const item of plan.inserts) insertPortalFee(job.companyId, item)
+    for (const { feeId, item } of plan.updates) {
+      const fee = db.fees.find((f) => f.id === feeId)
+      if (!fee) continue
+      const before = { valor: fee.amount, vencimento: fee.dueDate }
+      Object.assign(fee, portalFeeFields(item), {
+        amount: item.total ?? fee.amount,
+        dueDate: item.dueDate ?? fee.dueDate,
+        description: portalFeeLabel(item.taxName ?? '', item.fiscalYear ?? 0, item.installment ?? ''),
+        portalUpdatedAt: nowISO(),
+        updatedAt: nowISO(),
+      })
+      audit({ action: 'update', tableName: 'company_fees', recordId: fee.id, companyId: fee.companyId, oldValues: before, newValues: { valor: fee.amount, vencimento: fee.dueDate } })
+    }
+    for (const review of plan.reviews) {
+      db.feeReviews.unshift({
+        id: uid(),
+        companyId: job.companyId,
+        jobId: job.id,
+        feeId: review.feeId,
+        kind: review.kind,
+        itemKey: review.itemKey,
+        item: review.item,
+        status: 'pendente',
+        resolution: null,
+        createdAt: nowISO(),
+        resolvedAt: null,
+        resolvedBy: null,
+      })
+    }
+    return plan.result
+  }
+
+  const ROBOT_STEPS = [
+    'Abrindo o portal da Prefeitura',
+    'Entrando com a senha da empresa',
+    'Conferindo o cadastro (CNPJ e inscrição)',
+    'Lendo o extrato (Extrato/Guia)',
+    'Importando as taxas',
+  ] as const
+  let robotBusy = false
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+  function finishJob(job: PortalFeeJob, status: PortalFeeJob['status'], message: string, failedStep: string | null = null) {
+    Object.assign(job, { status, message, failedStep, step: null, finishedAt: nowISO() })
+    persist()
+  }
+
+  async function processJob(jobId: string) {
+    const job = db.portalJobs.find((j) => j.id === jobId)
+    if (!job) return
+    Object.assign(job, { status: 'em_andamento', startedAt: nowISO() })
+    persist()
+    const company = db.companies.find((c) => c.id === job.companyId)
+    const access = db.portalAccess.find((a) => a.companyId === job.companyId)
+    for (const step of ROBOT_STEPS) {
+      const current = db.portalJobs.find((j) => j.id === jobId)
+      if (!current) return
+      if (current.cancelRequested) return finishJob(current, 'cancelada', 'Cancelada durante a busca')
+      current.step = step
+      persist()
+      await sleep(robotStepMs)
+      if (!company) return finishJob(current, 'falhou', 'Empresa não encontrada.', step)
+      if (step === ROBOT_STEPS[1] && db.demoPortalCaptcha.includes(company.id)) {
+        if (access) Object.assign(access, { status: 'intervencao', lastMessage: 'O portal pediu uma verificação (CAPTCHA).', updatedAt: nowISO() })
+        return finishJob(current, 'falhou', 'Intervenção necessária: o portal pediu uma verificação (CAPTCHA). Conclua no computador do robô e busque de novo.', step)
+      }
+      if (step === ROBOT_STEPS[4]) {
+        // Sem inscrição no cadastro, o robô usa a única inscrição do tipo Empresa encontrada para o CNPJ.
+        const registration = company.municipalRegistration || demoRegistration(Number.parseInt(company.cnpj.slice(0, 6), 36) % 997)
+        const result = applyPortalImport(current, registration, demoPortalExtract(company, today()), true)
+        current.result = result
+        current.municipalRegistration = normalizeRegistration(registration)
+        if (access) Object.assign(access, { status: 'pronta', lastSuccessAt: nowISO(), lastMessage: null, updatedAt: nowISO() })
+        return finishJob(current, 'concluida', importSummary(result))
+      }
+    }
+  }
+
+  function kickRobot() {
+    if (robotBusy) return
+    robotBusy = true
+    void (async () => {
+      try {
+        for (;;) {
+          const next = db.portalJobs.filter((j) => j.status === 'na_fila').sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
+          if (!next) break
+          await processJob(next.id)
+        }
+      } finally {
+        robotBusy = false
+      }
+    })()
+  }
+
   function notify() {
     const user = db.users.find((u) => u.id === db.currentUserId) ?? null
     listeners.forEach((l) => l(user))
@@ -407,7 +548,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         assertUniqueCnpj(cnpj)
         const user = currentUser()
         const ts = nowISO()
-        const company: Company = { ...clone(input), cnpj, id: uid(), createdAt: ts, updatedAt: ts, createdBy: user.id }
+        const company: Company = { ...clone(input), cnpj, municipalRegistration: normalizeRegistration(input.municipalRegistration), id: uid(), createdAt: ts, updatedAt: ts, createdBy: user.id }
         db.companies.push(company)
         ;[input.mainCnae, ...input.secondaryCnaes].forEach((c) => c && ensureCnae(c))
         for (const li of licenseInputs) {
@@ -439,7 +580,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         const company = findCompany(id)
         const cnpj = normalizeCnpj(input.cnpj)
         assertUniqueCnpj(cnpj, id)
-        const next = { ...clone(input), cnpj }
+        const next = { ...clone(input), cnpj, municipalRegistration: normalizeRegistration(input.municipalRegistration) }
         const { oldValues, newValues, changed } = diff(company, next)
         Object.assign(company, next, { updatedAt: nowISO() })
         ;[input.mainCnae, ...input.secondaryCnaes].forEach((c) => c && ensureCnae(c))
@@ -629,6 +770,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         const now = nowISO()
         const fee: StoredFee = {
           id: uid(),
+          ...MANUAL_FEE_FIELDS,
           ...input,
           description: input.description.trim(),
           fileName: attached?.fileName ?? null,
@@ -649,6 +791,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         authorize('fee:write')
         const fee = db.fees.find((f) => f.id === id)
         if (!fee) throw new AppError('NOT_FOUND', 'Taxa não encontrada.')
+        // Taxa da Prefeitura: empresa, descrição, valor e vencimento vêm do extrato e não mudam por aqui.
+        if (fee.origin === 'prefeitura') input = { ...input, companyId: fee.companyId, description: fee.description, amount: fee.amount, dueDate: fee.dueDate }
         validateFee(input)
         const attached = await feeFile(file)
         const before = stripFee(fee)
@@ -671,6 +815,173 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
       },
       async getFileUrl(fee) {
         return db.fees.find((f) => f.id === fee.id)?.dataUrl ?? null
+      },
+    },
+
+    portal: {
+      async listRobots() {
+        await wait()
+        return clone(db.portalRobots)
+      },
+      async listAccess() {
+        await wait()
+        return clone(db.portalAccess)
+      },
+      async setSecret(companyId, robotId, sealedSecret) {
+        await wait()
+        authorize('portal:secret')
+        findCompany(companyId)
+        if (!db.portalRobots.some((r) => r.id === robotId && r.active)) throw new AppError('NOT_FOUND', 'Robô não encontrado ou desativado.')
+        // A senha já chega trancada; a demonstração nem guarda o envelope (só registra que existe senha).
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(sealedSecret) || sealedSecret.length < 300 || sealedSecret.length > 1400) {
+          throw new AppError('VALIDATION', 'Senha trancada inválida.')
+        }
+        const user = currentUser()
+        const now = nowISO()
+        let access = db.portalAccess.find((a) => a.companyId === companyId)
+        const before = access ? { situacao: access.status } : null
+        if (!access) {
+          access = { id: uid(), companyId, status: 'pronta', secretSetAt: now, secretSetBy: user.id, lastSuccessAt: null, lastMessage: null, updatedAt: now }
+          db.portalAccess.push(access)
+        } else {
+          Object.assign(access, { status: 'pronta', secretSetAt: now, secretSetBy: user.id, lastMessage: null, updatedAt: now })
+        }
+        audit({ action: before ? 'update' : 'insert', tableName: 'company_portal_access', recordId: access.id, companyId, oldValues: before, newValues: { situacao: 'pronta', senha_trocada_em: now } })
+        persist()
+        return clone(access)
+      },
+      async clearSecret(companyId) {
+        await wait()
+        authorize('portal:secret')
+        const access = db.portalAccess.find((a) => a.companyId === companyId)
+        if (!access) return
+        Object.assign(access, { status: 'sem_senha', secretSetAt: null, secretSetBy: null, lastMessage: null, updatedAt: nowISO() })
+        audit({ action: 'update', tableName: 'company_portal_access', recordId: access.id, companyId, oldValues: null, newValues: { situacao: 'sem_senha' } })
+        persist()
+      },
+      async listJobs(filter = {}) {
+        await wait()
+        return clone(
+          db.portalJobs
+            .filter((j) => (!filter.companyId || j.companyId === filter.companyId) && (!filter.batchId || j.batchId === filter.batchId))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, filter.limit ?? 200),
+        )
+      },
+      async requestJobs(companyIds, fiscalYears) {
+        await wait()
+        authorize('fee:write')
+        const ids = [...new Set(companyIds)]
+        if (!ids.length) throw new AppError('VALIDATION', 'Escolha ao menos uma empresa.')
+        if (ids.length > 50) throw new AppError('VALIDATION', 'Escolha no máximo 50 empresas por vez.')
+        if (fiscalYears?.some((y) => !Number.isInteger(y) || y < 2000 || y > 2100)) throw new AppError('VALIDATION', 'Exercício inválido.')
+        const years = fiscalYears?.length ? [...new Set(fiscalYears)].sort((a, b) => a - b) : null
+        for (const id of ids) {
+          const company = findCompany(id)
+          const reason = searchBlockReason(db.portalAccess.find((a) => a.companyId === id)?.status)
+          if (reason) throw new AppError('VALIDATION', `${company.legalName}: ${reason}.`)
+          if (db.portalJobs.some((j) => j.companyId === id && isJobActive(j.status))) throw new AppError('CONFLICT', `Já existe uma busca em andamento para ${company.legalName}.`)
+        }
+        const batchId = uid()
+        const user = currentUser()
+        const base = Date.now()
+        ids.forEach((companyId, i) => {
+          db.portalJobs.push({
+            id: uid(),
+            batchId,
+            companyId,
+            fiscalYears: years,
+            status: 'na_fila',
+            step: null,
+            message: null,
+            failedStep: null,
+            municipalRegistration: null,
+            result: null,
+            cancelRequested: false,
+            requestedBy: user.id,
+            createdAt: new Date(base + i).toISOString(),
+            startedAt: null,
+            finishedAt: null,
+          })
+        })
+        persist()
+        kickRobot()
+        return batchId
+      },
+      async cancelBatch(batchId) {
+        await wait()
+        authorize('fee:write')
+        let n = 0
+        for (const job of db.portalJobs.filter((j) => j.batchId === batchId)) {
+          if (job.status === 'na_fila') {
+            Object.assign(job, { status: 'cancelada', finishedAt: nowISO(), message: 'Cancelada antes de começar' })
+            n++
+          } else if ((job.status === 'em_andamento' || job.status === 'intervencao') && !job.cancelRequested) {
+            job.cancelRequested = true
+            n++
+          }
+        }
+        persist()
+        return n
+      },
+      async listReviews(filter = {}) {
+        await wait()
+        return clone(
+          db.feeReviews
+            .filter((r) => (!filter.companyId || r.companyId === filter.companyId) && (!filter.status || r.status === filter.status))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        )
+      },
+      async resolveReview(id, action) {
+        await wait()
+        authorize('fee:write')
+        const review = db.feeReviews.find((r) => r.id === id)
+        if (!review) throw new AppError('NOT_FOUND', 'Item não encontrado.')
+        if (review.status !== 'pendente') throw new AppError('VALIDATION', 'Este item já foi revisado.')
+        const item = review.item ?? {}
+        let status: FeeReview['status'] = 'resolvida'
+        if (review.kind === 'possivel_duplicidade' && action === 'mesma_taxa') {
+          const fee = db.fees.find((f) => f.id === review.feeId)
+          if (!fee) throw new AppError('NOT_FOUND', 'A taxa cadastrada à mão não existe mais.')
+          Object.assign(fee, portalFeeFields(item), { portalUpdatedAt: nowISO(), updatedAt: nowISO() })
+          audit({ action: 'update', tableName: 'company_fees', recordId: fee.id, companyId: fee.companyId, oldValues: { origem: 'manual' }, newValues: { origem: 'prefeitura', codigo: fee.entryCode } })
+        } else if ((review.kind === 'possivel_duplicidade' && action === 'taxa_nova') || (review.kind === 'tributo_desconhecido' && action === 'importar')) {
+          insertPortalFee(review.companyId, item)
+        } else if (review.kind === 'identificador_insuficiente' && action === 'importar') {
+          if (!item.dueDate || item.total === undefined) throw new AppError('VALIDATION', 'Faltam o vencimento ou o valor: cadastre esta taxa pelo botão "Nova taxa".')
+          const now = nowISO()
+          const fee: StoredFee = {
+            id: uid(),
+            companyId: review.companyId,
+            companyLicenseId: null,
+            description: [item.taxName, item.fiscalYear].filter(Boolean).join(' ') || 'Taxa da Prefeitura',
+            amount: item.total,
+            dueDate: item.dueDate,
+            status: 'a_enviar',
+            sentAt: null,
+            paidAt: null,
+            notes: 'Importada da Prefeitura sem identificação completa do lançamento',
+            fileName: null,
+            mimeType: null,
+            sizeBytes: null,
+            storagePath: null,
+            createdAt: now,
+            updatedAt: now,
+            dataUrl: null,
+            ...MANUAL_FEE_FIELDS,
+          }
+          db.fees.unshift(fee)
+          audit({ action: 'insert', tableName: 'company_fees', recordId: fee.id, companyId: fee.companyId, oldValues: null, newValues: { descricao: fee.description, valor: fee.amount } })
+        } else if ((review.kind === 'tributo_desconhecido' || review.kind === 'identificador_insuficiente') && action === 'ignorar') {
+          status = 'descartada'
+        } else if ((review.kind === 'sumiu_do_extrato' || review.kind === 'valor_alterado_apos_envio') && action === 'ciente') {
+          // só registra que a equipe viu
+        } else {
+          throw new AppError('VALIDATION', 'Ação inválida para este item.')
+        }
+        Object.assign(review, { status, resolution: action, resolvedAt: nowISO(), resolvedBy: currentUser().id })
+        persist()
+        return clone(review)
       },
     },
 

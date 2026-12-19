@@ -10,7 +10,7 @@ import type { ExpirationThresholds, RegularityWeights, SystemSettings } from '@/
 import { useInvalidate } from '@/hooks/queries'
 import { SectionHeader } from './SectionHeader'
 
-function useSaveSettings() {
+export function useSaveSettings() {
   const ds = useDataSource()
   const toast = useToast()
   const invalidate = useInvalidate()

@@ -11,7 +11,7 @@ import {
 import { cn } from '@/lib/cn'
 
 const CONTROL =
-  'w-full rounded-lg border border-[#d9e1ec] bg-white px-3 text-[13px] text-ink placeholder:text-[#8a94a3] transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:bg-[#f3f6fa] disabled:text-muted aria-[invalid=true]:border-danger-ink'
+  'w-full rounded-lg border border-[#d9e1ec] bg-white px-3 text-[13px] text-ink placeholder:text-[#8a94a3] transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:bg-[#f3f6fa] disabled:text-muted [&[readonly]]:bg-[#f3f6fa] [&[readonly]]:text-ink-soft aria-[invalid=true]:border-danger-ink'
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },

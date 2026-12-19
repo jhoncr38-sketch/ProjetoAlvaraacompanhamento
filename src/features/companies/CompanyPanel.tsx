@@ -104,6 +104,12 @@ export function CompanyPanel({
             <div>
               <dt className="inline">CNPJ: </dt>
               <dd className="tabular inline">{formatCnpj(company.cnpj)}</dd>
+              {company.municipalRegistration && (
+                <>
+                  <dt className="inline"> · Inscrição municipal: </dt>
+                  <dd className="tabular inline">{company.municipalRegistration}</dd>
+                </>
+              )}
             </div>
             <div>
               <dt className="inline">Setor: </dt>

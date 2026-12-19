@@ -1,4 +1,4 @@
-import { Paperclip, Pencil, Plus, Receipt } from 'lucide-react'
+import { ClipboardCheck, Landmark, LoaderCircle, Paperclip, Pencil, Plus, Receipt } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useDataSource } from '@/app/data-context'
@@ -16,10 +16,14 @@ import { daysBetween, formatExpirationSpan, todayISO } from '@/domain/dates'
 import { FEE_SITUATION_LABEL, FEE_SITUATIONS, countFeeSituations, feeSituation, formatMoney, sortFees, sumFees, type FeeSituation } from '@/domain/fees'
 import { formatDate } from '@/domain/format'
 import type { CompanyOverview } from '@/domain/monitoring'
+import { isJobActive } from '@/domain/portal-fees'
 import type { CompanyFee, FeeStatus } from '@/domain/types'
-import { useFees, useInvalidate, useMonitor } from '@/hooks/queries'
+import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalJobs } from '@/hooks/queries'
 import { cn } from '@/lib/cn'
 import { FeeFormModal } from './FeeFormModal'
+import { FeeReviewModal } from './portal/FeeReviewModal'
+import { PortalAccessCard } from './portal/PortalAccessCard'
+import { PortalSearchModal } from './portal/PortalSearchModal'
 
 const PAGE_SIZE = 15
 
@@ -95,9 +99,18 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
   const [editing, setEditing] = useState<CompanyFee | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [search, setSearch] = useState<{ batchId: string | null } | null>(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const scope = company ? { companyId: company.company.id } : {}
+  const { data: portalJobs } = usePortalJobs(scope)
+  const { data: reviews } = useFeeReviews(scope)
+  const activeJob = portalJobs?.find((j) => isJobActive(j.status))
+  const activeCount = portalJobs?.filter((j) => isJobActive(j.status)).length ?? 0
+  const pendingReviews = reviews?.length ?? 0
 
   const byCompany = useMemo(() => new Map((overviews ?? []).map((o) => [o.company.id, o])), [overviews])
   const companyOptions = useMemo(() => (company ? [company] : (overviews ?? []).filter((o) => o.company.status !== 'inativa')), [company, overviews])
+  const searchCompanies = useMemo(() => companyOptions.map((o) => o.company), [companyOptions])
 
   const searched = useMemo(() => {
     const q = normalize(query.trim())
@@ -201,6 +214,32 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
 
   return (
     <div className="flex flex-col gap-3">
+      {company && <PortalAccessCard company={company.company} onSearch={() => setSearch({ batchId: null })} />}
+
+      {activeJob && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary-line bg-primary-soft px-3 py-2 text-[12.5px] text-ink">
+          <LoaderCircle className="size-4 animate-spin text-primary" aria-hidden />
+          <span className="flex-1">
+            {company ? 'Buscando as taxas desta empresa na Prefeitura…' : `Buscando na Prefeitura: ${activeCount} empresa(s) na fila ou em andamento.`}
+          </span>
+          <Button size="xs" variant="soft" onClick={() => setSearch({ batchId: activeJob.batchId })}>
+            Acompanhar
+          </Button>
+        </div>
+      )}
+
+      {pendingReviews > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#f3d98a] bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
+          <ClipboardCheck className="size-4 text-warn-ink" aria-hidden />
+          <span className="flex-1">
+            {pendingReviews === 1 ? '1 item da Prefeitura precisa da sua revisão.' : `${pendingReviews} itens da Prefeitura precisam da sua revisão.`}
+          </span>
+          <Button size="xs" variant="secondary" onClick={() => setReviewOpen(true)}>
+            Revisar
+          </Button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {chip('todas', 'Todas', counts.total)}
@@ -218,6 +257,11 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
               label="Pesquisar empresa, CNPJ ou taxa"
               className="w-[260px] max-w-full"
             />
+          )}
+          {canWrite && !company && (
+            <Button variant="secondary" icon={<Landmark className="size-4" />} onClick={() => setSearch({ batchId: null })} disabled={!overviews}>
+              Buscar na Prefeitura
+            </Button>
           )}
           {canWrite && (
             <Button icon={<Plus className="size-4" strokeWidth={2.6} />} onClick={openNew} disabled={!overviews}>
@@ -273,6 +317,11 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
                     )}
                     <TD>
                       <span className="font-medium text-ink">{fee.description}</span>
+                      {fee.origin === 'prefeitura' && (
+                        <span className="ml-1.5 inline-flex items-center rounded-md bg-[#eef3f9] px-1.5 py-px align-[1px] text-[10.5px] font-semibold text-ink-soft" title="Veio do extrato da Prefeitura">
+                          Prefeitura
+                        </span>
+                      )}
                       {license && !fee.description.includes(license.type.name) && <span className="block text-[11.5px] text-muted">{license.type.name}</span>}
                     </TD>
                     <TD className="tabular text-right whitespace-nowrap">{formatMoney(fee.amount)}</TD>
@@ -350,6 +399,19 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
         companies={companyOptions}
         fixedCompanyId={company?.company.id}
       />
+
+      <PortalSearchModal
+        open={!!search}
+        onClose={() => setSearch(null)}
+        companies={searchCompanies}
+        initialCompanyIds={company ? [company.company.id] : []}
+        batchId={search?.batchId ?? null}
+        onReview={() => {
+          setSearch(null)
+          setReviewOpen(true)
+        }}
+      />
+      <FeeReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} companies={searchCompanies} companyId={company?.company.id} />
     </div>
   )
 }

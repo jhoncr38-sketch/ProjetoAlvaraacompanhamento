@@ -23,6 +23,7 @@ import {
   SECTOR_SEEDS,
 } from '../catalog-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
+import { MANUAL_FEE_FIELDS, demoPortalSetup, demoRegistration, demoRobot } from './demo-portal'
 import { MOCK_DB_VERSION, type MockDb, type StoredDocument, type StoredFee } from './mock-db'
 
 /**
@@ -297,6 +298,7 @@ export function createDemoDatabase(today: ISODate): MockDb {
         legalName: seed.name,
         tradeName: seed.trade ?? seed.name.replace(/ LTDA$/, ''),
         cnpj: seed.cnpj ?? fictitiousCnpj(seq),
+        municipalRegistration: seq % 4 === 0 ? '' : demoRegistration(seq),
         sectorId: sector.id,
         mainCnae: seed.cnae,
         secondaryCnaes: seed.secondary ?? [],
@@ -531,6 +533,7 @@ export function createDemoDatabase(today: ISODate): MockDb {
     createdAt: at(today, -30, 9, 0),
     updatedAt: at(today, -30, 9, 0),
     dataUrl: null,
+    ...MANUAL_FEE_FIELDS,
     ...extra,
   })
   const fees: StoredFee[] = [
@@ -570,6 +573,8 @@ export function createDemoDatabase(today: ISODate): MockDb {
     },
   ]
 
+  const portal = demoPortalSetup(companies, now, admin.id)
+
   return {
     version: MOCK_DB_VERSION,
     seededFor: today,
@@ -589,6 +594,11 @@ export function createDemoDatabase(today: ISODate): MockDb {
     changes: [abcChange],
     documents,
     fees,
+    portalRobots: [demoRobot(now)],
+    portalAccess: portal.access,
+    portalJobs: [],
+    feeReviews: [],
+    demoPortalCaptcha: portal.captcha,
     alerts,
     notificationLogs: [],
     audit,

@@ -150,6 +150,8 @@ export interface Company {
   tradeName: string
   /** 14 caracteres sem máscara (aceita CNPJ alfanumérico). */
   cnpj: string
+  /** Inscrição municipal sem pontuação (zeros à esquerda preservados); vazia quando não informada. */
+  municipalRegistration: string
   sectorId: UUID
   mainCnae: string | null
   secondaryCnaes: string[]
@@ -228,6 +230,9 @@ export interface LicenseChange {
 /** Situação gravada de uma taxa. "Vencida" não é gravada: é calculada pelo vencimento (ver domain/fees). */
 export type FeeStatus = 'a_enviar' | 'enviada' | 'paga'
 
+/** Manual (cadastrada pela equipe) ou Prefeitura (importada do extrato pela busca). */
+export type FeeOrigin = 'manual' | 'prefeitura'
+
 /** Taxa (guia) da empresa: controle de envio ao cliente e de pagamento. */
 export interface CompanyFee {
   id: UUID
@@ -248,6 +253,115 @@ export interface CompanyFee {
   storagePath: string | null
   createdAt: ISODateTime
   updatedAt: ISODateTime
+  origin: FeeOrigin
+  /** Dados do extrato da Prefeitura (só nas taxas de origem "prefeitura"); campo ausente fica `null`, nunca zero. */
+  municipalRegistration: string
+  taxName: string | null
+  fiscalYear: number | null
+  installment: string | null
+  entryCode: string | null
+  launchedAmount: number | null
+  updatedAmount: number | null
+  chargesAmount: number | null
+  daysOverdue: number | null
+  municipalStatus: string | null
+  portalUpdatedAt: ISODateTime | null
+}
+
+/** Uma linha do extrato da Prefeitura, como o robô leu (valores em reais, datas de calendário). */
+export interface PortalFeeItem {
+  municipalRegistration?: string
+  taxName?: string
+  fiscalYear?: number
+  installment?: string
+  entryCode?: string
+  dueDate?: ISODate
+  launchedAmount?: number
+  updatedAmount?: number
+  chargesAmount?: number
+  total?: number
+  daysOverdue?: number
+  municipalStatus?: string
+  /** Só em "valor alterado depois do envio": o total anterior. */
+  previousTotal?: number
+  /** Só em "sumiu do extrato": a descrição da taxa. */
+  description?: string
+}
+
+export interface PortalRobot {
+  id: UUID
+  name: string
+  /** Chave pública RSA-OAEP-256 (JWK) usada para trancar as senhas. */
+  publicKey: JsonWebKey
+  active: boolean
+  lastSeenAt: ISODateTime | null
+  createdAt: ISODateTime
+}
+
+export type PortalAccessStatus = 'sem_senha' | 'pronta' | 'senha_recusada' | 'intervencao'
+
+export interface CompanyPortalAccess {
+  id: UUID
+  companyId: UUID
+  status: PortalAccessStatus
+  secretSetAt: ISODateTime | null
+  secretSetBy: UUID | null
+  lastSuccessAt: ISODateTime | null
+  lastMessage: string | null
+  updatedAt: ISODateTime
+}
+
+export type PortalJobStatus = 'na_fila' | 'em_andamento' | 'intervencao' | 'concluida' | 'falhou' | 'cancelada'
+
+export interface PortalImportResult {
+  included: number
+  updated: number
+  kept: number
+  review: number
+  outsideFilter: number
+  read: number
+  /** Consulta válida, com todas as páginas lidas. */
+  complete: boolean
+}
+
+export interface PortalFeeJob {
+  id: UUID
+  batchId: UUID
+  companyId: UUID
+  /** `null` = todos os exercícios. */
+  fiscalYears: number[] | null
+  status: PortalJobStatus
+  /** Etapa atual, para a tela. */
+  step: string | null
+  message: string | null
+  failedStep: string | null
+  municipalRegistration: string | null
+  result: PortalImportResult | null
+  cancelRequested: boolean
+  requestedBy: UUID | null
+  createdAt: ISODateTime
+  startedAt: ISODateTime | null
+  finishedAt: ISODateTime | null
+}
+
+export type FeeReviewKind = 'tributo_desconhecido' | 'identificador_insuficiente' | 'possivel_duplicidade' | 'sumiu_do_extrato' | 'valor_alterado_apos_envio'
+export type FeeReviewStatus = 'pendente' | 'resolvida' | 'descartada'
+export type FeeReviewAction = 'mesma_taxa' | 'taxa_nova' | 'importar' | 'ignorar' | 'ciente'
+
+export interface FeeReview {
+  id: UUID
+  companyId: UUID
+  jobId: UUID | null
+  /** Taxa relacionada (manual parecida, taxa que sumiu ou que mudou de valor). */
+  feeId: UUID | null
+  kind: FeeReviewKind
+  itemKey: string
+  item: PortalFeeItem | null
+  status: FeeReviewStatus
+  resolution: FeeReviewAction | null
+  createdAt: ISODateTime
+  resolvedAt: ISODateTime | null
+  resolvedBy: UUID | null
 }
 
 export interface LicenseDocument {
@@ -348,4 +462,6 @@ export interface SystemSettings {
   /** Dias antes do vencimento em que um aviso é disparado (0 = no dia do vencimento/vencida). */
   notificationScheduleDays: number[]
   monitoringJob: { enabled: boolean; cron: string }
+  /** Tributos do extrato da Prefeitura importados como taxa (texto original do portal). */
+  portalFeeTaxNames: string[]
 }

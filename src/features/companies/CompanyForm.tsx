@@ -175,6 +175,9 @@ export function CompanyForm({
             </p>
           )}
         </div>
+        <Field label="Inscrição municipal" error={errors.municipalRegistration?.message} hint="Opcional. A do portal da Prefeitura de Teresina; ajuda o robô a escolher o cadastro certo." className="sm:col-span-3">
+          {(p) => <Input {...p} {...register('municipalRegistration')} inputMode="numeric" maxLength={30} autoComplete="off" />}
+        </Field>
       </Section>
 
       <Section title="Endereço e contato">

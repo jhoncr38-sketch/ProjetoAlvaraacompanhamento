@@ -7,6 +7,11 @@ import type {
   CnaeSectorRule,
   Company,
   CompanyFee,
+  CompanyPortalAccess,
+  FeeReview,
+  PortalFeeItem,
+  PortalFeeJob,
+  PortalRobot,
   CompanyLicense,
   IntegrationProvider,
   LicenseChange,
@@ -98,6 +103,7 @@ const SETTING_KEYS = {
   regularityWeights: 'regularity_weights',
   notificationScheduleDays: 'notification_schedule_days',
   monitoringJob: 'monitoring_job',
+  portalFeeTaxNames: 'portal_fee_tax_names',
 } as const
 
 export function toSettings(rows: Row[]): SystemSettings {
@@ -107,6 +113,7 @@ export function toSettings(rows: Row[]): SystemSettings {
     regularityWeights: { ...DEFAULT_SETTINGS.regularityWeights, ...byKey.get(SETTING_KEYS.regularityWeights) },
     notificationScheduleDays: byKey.get(SETTING_KEYS.notificationScheduleDays) ?? DEFAULT_SETTINGS.notificationScheduleDays,
     monitoringJob: { ...DEFAULT_SETTINGS.monitoringJob, ...byKey.get(SETTING_KEYS.monitoringJob) },
+    portalFeeTaxNames: byKey.get(SETTING_KEYS.portalFeeTaxNames) ?? DEFAULT_SETTINGS.portalFeeTaxNames,
   }
 }
 
@@ -123,6 +130,7 @@ export function toCompany(r: Row): Company {
     legalName: r.legal_name,
     tradeName: r.trade_name,
     cnpj: r.cnpj,
+    municipalRegistration: r.municipal_registration ?? '',
     sectorId: r.sector_id,
     mainCnae: cnaes.find((c) => c.is_primary)?.cnaes?.code ?? null,
     secondaryCnaes: cnaes.filter((c) => !c.is_primary).map((c) => c.cnaes?.code as string).filter(Boolean),
@@ -151,6 +159,7 @@ export const fromCompany = (c: CompanyInput): Row => ({
   legal_name: c.legalName,
   trade_name: c.tradeName,
   cnpj: c.cnpj,
+  municipal_registration: c.municipalRegistration,
   sector_id: c.sectorId,
   address_street: c.address.street,
   address_number: c.address.number,
@@ -276,6 +285,106 @@ export const toFee = (r: Row): CompanyFee => ({
   storagePath: r.storage_path,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  origin: r.origin ?? 'manual',
+  municipalRegistration: r.municipal_registration ?? '',
+  taxName: r.tax_name ?? null,
+  fiscalYear: r.fiscal_year ?? null,
+  installment: r.installment ?? null,
+  entryCode: r.entry_code ?? null,
+  launchedAmount: num(r.launched_amount),
+  updatedAmount: num(r.updated_amount),
+  chargesAmount: num(r.charges_amount),
+  daysOverdue: r.days_overdue ?? null,
+  municipalStatus: r.municipal_status ?? null,
+  portalUpdatedAt: r.portal_updated_at ?? null,
+})
+
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v))
+
+/** Item do extrato gravado pelo banco (chaves em inglês, snake_case) → formato do sistema. */
+export function toPortalItem(r: Row | null): PortalFeeItem | null {
+  if (!r) return null
+  const item: PortalFeeItem = {
+    municipalRegistration: r.municipal_registration ?? undefined,
+    taxName: r.tax_name ?? undefined,
+    fiscalYear: r.fiscal_year ?? undefined,
+    installment: r.installment ?? undefined,
+    entryCode: r.entry_code ?? undefined,
+    dueDate: r.due_date ?? undefined,
+    launchedAmount: num(r.launched_amount) ?? undefined,
+    updatedAmount: num(r.updated_amount) ?? undefined,
+    chargesAmount: num(r.charges_amount) ?? undefined,
+    total: num(r.total) ?? undefined,
+    daysOverdue: r.days_overdue ?? undefined,
+    municipalStatus: r.municipal_status ?? undefined,
+    previousTotal: num(r.previous_total) ?? undefined,
+    description: r.description ?? undefined,
+  }
+  for (const key of Object.keys(item) as (keyof PortalFeeItem)[]) if (item[key] === undefined) delete item[key]
+  return item
+}
+
+export const toPortalRobot = (r: Row): PortalRobot => ({
+  id: r.id,
+  name: r.name,
+  publicKey: r.public_key,
+  active: r.active,
+  lastSeenAt: r.last_seen_at,
+  createdAt: r.created_at,
+})
+
+export const toPortalAccess = (r: Row): CompanyPortalAccess => ({
+  id: r.id,
+  companyId: r.company_id,
+  status: r.status,
+  secretSetAt: r.secret_set_at,
+  secretSetBy: r.secret_set_by,
+  lastSuccessAt: r.last_success_at,
+  lastMessage: r.last_message,
+  updatedAt: r.updated_at,
+})
+
+export const toPortalJob = (r: Row): PortalFeeJob => ({
+  id: r.id,
+  batchId: r.batch_id,
+  companyId: r.company_id,
+  fiscalYears: r.fiscal_years,
+  status: r.status,
+  step: r.step,
+  message: r.message,
+  failedStep: r.failed_step,
+  municipalRegistration: r.municipal_registration,
+  result: r.result
+    ? {
+        included: r.result.incluidas ?? 0,
+        updated: r.result.atualizadas ?? 0,
+        kept: r.result.mantidas ?? 0,
+        review: r.result.revisao ?? 0,
+        outsideFilter: r.result.fora_do_filtro ?? 0,
+        read: r.result.lidas ?? 0,
+        complete: !!r.result.completa,
+      }
+    : null,
+  cancelRequested: r.cancel_requested,
+  requestedBy: r.requested_by,
+  createdAt: r.created_at,
+  startedAt: r.started_at,
+  finishedAt: r.finished_at,
+})
+
+export const toFeeReview = (r: Row): FeeReview => ({
+  id: r.id,
+  companyId: r.company_id,
+  jobId: r.job_id,
+  feeId: r.fee_id,
+  kind: r.kind,
+  itemKey: r.item_key,
+  item: toPortalItem(r.item),
+  status: r.status,
+  resolution: r.resolution,
+  createdAt: r.created_at,
+  resolvedAt: r.resolved_at,
+  resolvedBy: r.resolved_by,
 })
 
 export const ALERT_SELECT = '*, alert_notes(*)'

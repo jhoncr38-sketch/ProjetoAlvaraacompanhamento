@@ -28,6 +28,12 @@ import type {
   Company,
   CompanyFee,
   CompanyLicense,
+  CompanyPortalAccess,
+  FeeReview,
+  FeeReviewAction,
+  FeeReviewStatus,
+  PortalFeeJob,
+  PortalRobot,
   CompanyStatus,
   ConsultationType,
   FeeStatus,
@@ -64,6 +70,7 @@ export interface CompanyInput {
   legalName: string
   tradeName: string
   cnpj: string
+  municipalRegistration: string
   sectorId: string
   mainCnae: string | null
   secondaryCnaes: string[]
@@ -219,6 +226,26 @@ export interface FeeRepository {
   getFileUrl(fee: CompanyFee): Promise<string | null>
 }
 
+/**
+ * Busca de taxas na Prefeitura (Portal THE 4). O site só pede, acompanha e revisa:
+ * quem acessa o portal é o robô instalado num computador do escritório.
+ */
+export interface PortalRepository {
+  /** Robôs cadastrados (com a chave pública usada para trancar as senhas). */
+  listRobots(): Promise<PortalRobot[]>
+  listAccess(): Promise<CompanyPortalAccess[]>
+  /** Guarda a senha já TRANCADA com a chave pública do robô (só administrador). */
+  setSecret(companyId: string, robotId: string, sealedSecret: string): Promise<CompanyPortalAccess>
+  clearSecret(companyId: string): Promise<void>
+  listJobs(filter?: { companyId?: string; batchId?: string; limit?: number }): Promise<PortalFeeJob[]>
+  /** Cria uma busca por empresa; `null` = todos os exercícios. Devolve o lote. */
+  requestJobs(companyIds: string[], fiscalYears: number[] | null): Promise<string>
+  /** Tira da fila o que não começou e pede para parar o que está em andamento. */
+  cancelBatch(batchId: string): Promise<number>
+  listReviews(filter?: { companyId?: string; status?: FeeReviewStatus }): Promise<FeeReview[]>
+  resolveReview(id: string, action: FeeReviewAction): Promise<FeeReview>
+}
+
 export interface AlertRepository {
   list(filter?: AlertFilter): Promise<Alert[]>
   /** Ignora rascunhos cuja `dedupeKey` já tenha alerta não resolvido. */
@@ -327,6 +354,7 @@ export interface DataSource {
   consultations: ConsultationRepository
   documents: DocumentRepository
   fees: FeeRepository
+  portal: PortalRepository
   alerts: AlertRepository
   notifications: NotificationLogRepository
   audit: AuditRepository

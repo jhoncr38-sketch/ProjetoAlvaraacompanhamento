@@ -9,6 +9,7 @@ import { Input, SearchInput, Select } from '@/components/ui/Form'
 import { Pagination } from '@/components/ui/Pagination'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/States'
 import { Table, TableFrame, TD, TH, THead, TR } from '@/components/ui/Table'
+import { Tabs } from '@/components/ui/Tabs'
 import { addDays, todayISO } from '@/domain/dates'
 import { formatDate, formatDateTime } from '@/domain/format'
 import { CONSULTATION_TYPE_LABEL } from '@/domain/labels'
@@ -17,6 +18,12 @@ import { useCatalog, useCompanies, useConsultations } from '@/hooks/queries'
 import { downloadText } from '@/lib/download'
 import { buildReport, toCsv } from '@/services/reports'
 import { ConsultationResult } from './ConsultationResult'
+import { PortalJobsHistory } from './PortalJobsHistory'
+
+const VIEWS = [
+  { id: 'licencas', label: 'Consultas de licenças' },
+  { id: 'prefeitura', label: 'Buscas na Prefeitura' },
+] as const
 
 const PAGE_SIZE = 20
 
@@ -35,6 +42,7 @@ export function HistoryPage() {
   const [licenseTypeId, setLicenseTypeId] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [view, setView] = useState<(typeof VIEWS)[number]['id']>('licencas')
   const filter = useMemo(
     () => ({
       from: new Date(`${from}T00:00:00`).toISOString(),
@@ -80,105 +88,112 @@ export function HistoryPage() {
 
   return (
     <Card className="mt-[9px] p-[14px]">
-      <div className="flex flex-wrap items-end gap-2.5">
-        <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1) }} label="Pesquisar empresa, CNPJ ou protocolo" placeholder="Pesquisar empresa, CNPJ ou protocolo..." className="min-w-[220px] flex-1" />
-        <Select value={licenseTypeId} onChange={(e) => { setLicenseTypeId(e.target.value); setPage(1) }} aria-label="Licença" className="w-auto">
-          <option value="">Todas as licenças</option>
-          {catalog?.licenseTypes.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </Select>
-        <Select value={type} onChange={(e) => { setType(e.target.value as ConsultationType | ''); setPage(1) }} aria-label="Tipo da consulta" className="w-auto">
-          <option value="">Manual e automática</option>
-          <option value="manual">Manual</option>
-          <option value="automatica">Automática</option>
-        </Select>
-        <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
-          De <Input type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setPage(1) }} className="w-[150px]" />
-        </label>
-        <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
-          até <Input type="date" value={to} min={from} onChange={(e) => { setTo(e.target.value); setPage(1) }} className="w-[150px]" />
-        </label>
-        <Button variant="secondary" icon={<Download className="size-4" />} onClick={exportCsv} disabled={!rows.length}>
-          Exportar CSV
-        </Button>
-      </div>
-
-      {error ? (
-        <ErrorState error={error} onRetry={() => refetch()} />
-      ) : isLoading ? (
-        <LoadingState />
-      ) : pageRows.length === 0 ? (
-        <EmptyState icon={ClipboardList} title="Nenhuma consulta no período" description="Altere o período ou os filtros." />
+      <Tabs items={VIEWS} value={view} onChange={setView} label="O que mostrar" className="-mt-1 mb-3" />
+      {view === 'prefeitura' ? (
+        <PortalJobsHistory />
       ) : (
-        <TableFrame className="mt-3">
-          <Table className="text-[12.5px]">
-            <THead>
-              <tr className="h-[36px]">
-                <TH>Data e hora</TH>
-                <TH>Empresa</TH>
-                <TH>Licença</TH>
-                <TH>Resultado</TH>
-                <TH>Validade</TH>
-                <TH>Fonte</TH>
-                <TH>Responsável</TH>
-                <TH>Tipo</TH>
-                <TH>Comparação</TH>
-              </tr>
-            </THead>
-            <tbody>
-              {pageRows.map((c) => {
-                const company = companyById.get(c.companyId)
-                return (
-                  <TR key={c.id} className="h-[36px] hover:bg-hover">
-                    <TD className="tabular whitespace-nowrap">{formatDateTime(c.consultedAt)}</TD>
-                    <TD>
-                      {company ? (
-                        <Link to={`/empresas/${company.id}?licenca=${c.companyLicenseId}`} className="text-link hover:underline">
-                          {company.legalName}
-                        </Link>
-                      ) : (
-                        '—'
-                      )}
-                    </TD>
-                    <TD className="whitespace-nowrap">{typeById.get(c.licenseTypeId)?.shortName ?? '—'}</TD>
-                    <TD>
-                      <ConsultationResult consultation={c} />
-                    </TD>
-                    <TD className="tabular">{formatDate(c.expiresAt)}</TD>
-                    <TD>{c.sourceLabel ?? '—'}</TD>
-                    <TD className="whitespace-nowrap">{c.responsibleName}</TD>
-                    <TD>
-                      <Badge tone={c.type === 'automatica' ? 'blue' : 'neutral'} className="text-[10.5px]">
-                        {CONSULTATION_TYPE_LABEL[c.type].toUpperCase()}
-                      </Badge>
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      {c.outcome === 'erro' ? (
-                        <span className="text-muted">—</span>
-                      ) : c.changeDetected ? (
-                        <Badge tone="warn" className="text-[10.5px]">ALTERAÇÃO</Badge>
-                      ) : c.previousConsultationId ? (
-                        <span className="text-[11.5px] text-muted">Sem alteração</span>
-                      ) : (
-                        <span className="text-[11.5px] text-muted">Primeira consulta</span>
-                      )}
-                    </TD>
-                  </TR>
-                )
-              })}
-            </tbody>
-          </Table>
-        </TableFrame>
+        <>
+        <div className="flex flex-wrap items-end gap-2.5">
+          <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1) }} label="Pesquisar empresa, CNPJ ou protocolo" placeholder="Pesquisar empresa, CNPJ ou protocolo..." className="min-w-[220px] flex-1" />
+          <Select value={licenseTypeId} onChange={(e) => { setLicenseTypeId(e.target.value); setPage(1) }} aria-label="Licença" className="w-auto">
+            <option value="">Todas as licenças</option>
+            {catalog?.licenseTypes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+          <Select value={type} onChange={(e) => { setType(e.target.value as ConsultationType | ''); setPage(1) }} aria-label="Tipo da consulta" className="w-auto">
+            <option value="">Manual e automática</option>
+            <option value="manual">Manual</option>
+            <option value="automatica">Automática</option>
+          </Select>
+          <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
+            De <Input type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setPage(1) }} className="w-[150px]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
+            até <Input type="date" value={to} min={from} onChange={(e) => { setTo(e.target.value); setPage(1) }} className="w-[150px]" />
+          </label>
+          <Button variant="secondary" icon={<Download className="size-4" />} onClick={exportCsv} disabled={!rows.length}>
+            Exportar CSV
+          </Button>
+        </div>
+
+        {error ? (
+          <ErrorState error={error} onRetry={() => refetch()} />
+        ) : isLoading ? (
+          <LoadingState />
+        ) : pageRows.length === 0 ? (
+          <EmptyState icon={ClipboardList} title="Nenhuma consulta no período" description="Altere o período ou os filtros." />
+        ) : (
+          <TableFrame className="mt-3">
+            <Table className="text-[12.5px]">
+              <THead>
+                <tr className="h-[36px]">
+                  <TH>Data e hora</TH>
+                  <TH>Empresa</TH>
+                  <TH>Licença</TH>
+                  <TH>Resultado</TH>
+                  <TH>Validade</TH>
+                  <TH>Fonte</TH>
+                  <TH>Responsável</TH>
+                  <TH>Tipo</TH>
+                  <TH>Comparação</TH>
+                </tr>
+              </THead>
+              <tbody>
+                {pageRows.map((c) => {
+                  const company = companyById.get(c.companyId)
+                  return (
+                    <TR key={c.id} className="h-[36px] hover:bg-hover">
+                      <TD className="tabular whitespace-nowrap">{formatDateTime(c.consultedAt)}</TD>
+                      <TD>
+                        {company ? (
+                          <Link to={`/empresas/${company.id}?licenca=${c.companyLicenseId}`} className="text-link hover:underline">
+                            {company.legalName}
+                          </Link>
+                        ) : (
+                          '—'
+                        )}
+                      </TD>
+                      <TD className="whitespace-nowrap">{typeById.get(c.licenseTypeId)?.shortName ?? '—'}</TD>
+                      <TD>
+                        <ConsultationResult consultation={c} />
+                      </TD>
+                      <TD className="tabular">{formatDate(c.expiresAt)}</TD>
+                      <TD>{c.sourceLabel ?? '—'}</TD>
+                      <TD className="whitespace-nowrap">{c.responsibleName}</TD>
+                      <TD>
+                        <Badge tone={c.type === 'automatica' ? 'blue' : 'neutral'} className="text-[10.5px]">
+                          {CONSULTATION_TYPE_LABEL[c.type].toUpperCase()}
+                        </Badge>
+                      </TD>
+                      <TD className="whitespace-nowrap">
+                        {c.outcome === 'erro' ? (
+                          <span className="text-muted">—</span>
+                        ) : c.changeDetected ? (
+                          <Badge tone="warn" className="text-[10.5px]">ALTERAÇÃO</Badge>
+                        ) : c.previousConsultationId ? (
+                          <span className="text-[11.5px] text-muted">Sem alteração</span>
+                        ) : (
+                          <span className="text-[11.5px] text-muted">Primeira consulta</span>
+                        )}
+                      </TD>
+                    </TR>
+                  )
+                })}
+              </tbody>
+            </Table>
+          </TableFrame>
+        )}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[12px] text-ink-soft">
+            {rows.length} {rows.length === 1 ? 'consulta' : 'consultas'} no período
+          </p>
+          <Pagination page={current} totalPages={totalPages} onChange={setPage} />
+        </div>
+        </>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[12px] text-ink-soft">
-          {rows.length} {rows.length === 1 ? 'consulta' : 'consultas'} no período
-        </p>
-        <Pagination page={current} totalPages={totalPages} onChange={setPage} />
-      </div>
     </Card>
   )
 }

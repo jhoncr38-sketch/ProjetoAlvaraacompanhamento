@@ -8,6 +8,8 @@ export type Permission =
   | 'consultation:create'
   | 'document:write'
   | 'fee:write'
+  /** Configurar a senha da Prefeitura de uma empresa (só administrador). */
+  | 'portal:secret'
   | 'alert:manage'
   | 'settings:manage'
   | 'users:manage'
@@ -22,6 +24,7 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'consultation:create',
     'document:write',
     'fee:write',
+    'portal:secret',
     'alert:manage',
     'settings:manage',
     'users:manage',

@@ -23,6 +23,10 @@ import {
   toConsultation,
   toDocument,
   toFee,
+  toFeeReview,
+  toPortalAccess,
+  toPortalJob,
+  toPortalRobot,
   toLicense,
   toLicenseType,
   toNotificationLog,
@@ -451,6 +455,46 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
         const { data, error } = await sb.storage.from(FEE_BUCKET).createSignedUrl(fee.storagePath, 300)
         if (error) throw new AppError('NOT_FOUND', 'Guia não encontrada no armazenamento.', error)
         return data.signedUrl
+      },
+    },
+
+    portal: {
+      async listRobots() {
+        return ((await run(sb.from('portal_robots').select('*').order('created_at'))) as Row[]).map(toPortalRobot)
+      },
+      async listAccess() {
+        return (await selectAll(() => sb.from('company_portal_access').select('*').order('company_id'))).map(toPortalAccess)
+      },
+      async setSecret(companyId, robotId, sealedSecret) {
+        return toPortalAccess(await runOne(sb.rpc('set_portal_secret', { p_company_id: companyId, p_robot_id: robotId, p_sealed: sealedSecret }).single()))
+      },
+      async clearSecret(companyId) {
+        await run(sb.rpc('clear_portal_secret', { p_company_id: companyId }))
+      },
+      async listJobs(filter = {}) {
+        let q = sb.from('portal_fee_jobs').select('*').order('created_at', { ascending: false })
+        if (filter.companyId) q = q.eq('company_id', filter.companyId)
+        if (filter.batchId) q = q.eq('batch_id', filter.batchId)
+        q = q.limit(filter.limit ?? 200)
+        return ((await run(q)) as Row[]).map(toPortalJob)
+      },
+      async requestJobs(companyIds, fiscalYears) {
+        return (await run(sb.rpc('request_portal_fee_jobs', { p_company_ids: companyIds, p_fiscal_years: fiscalYears }))) as string
+      },
+      async cancelBatch(batchId) {
+        return Number(await run(sb.rpc('cancel_portal_fee_batch', { p_batch_id: batchId })))
+      },
+      async listReviews(filter = {}) {
+        const make = () => {
+          let q = sb.from('fee_reviews').select('*').order('created_at', { ascending: false })
+          if (filter.companyId) q = q.eq('company_id', filter.companyId)
+          if (filter.status) q = q.eq('status', filter.status)
+          return q
+        }
+        return (await selectAll(make)).map(toFeeReview)
+      },
+      async resolveReview(id, action) {
+        return toFeeReview(await runOne(sb.rpc('resolve_fee_review', { p_review_id: id, p_action: action }).single()))
       },
     },
 

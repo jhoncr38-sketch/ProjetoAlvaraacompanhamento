@@ -20,6 +20,8 @@ import type {
   Company,
   CompanyFee,
   CompanyLicense,
+  CompanyPortalAccess,
+  FeeReview,
   IntegrationProvider,
   ISODate,
   LicenseChange,
@@ -27,6 +29,8 @@ import type {
   LicenseDocument,
   LicenseType,
   NotificationLog,
+  PortalFeeJob,
+  PortalRobot,
   Sector,
   SectorLicenseRule,
   SystemSettings,
@@ -62,6 +66,12 @@ export interface MockDb {
   changes: LicenseChange[]
   documents: StoredDocument[]
   fees: StoredFee[]
+  portalRobots: PortalRobot[]
+  portalAccess: CompanyPortalAccess[]
+  portalJobs: PortalFeeJob[]
+  feeReviews: FeeReview[]
+  /** Só na demonstração: empresas em que o robô simulado encontra uma verificação (CAPTCHA). */
+  demoPortalCaptcha: string[]
   alerts: Alert[]
   notificationLogs: NotificationLog[]
   audit: AuditLog[]
@@ -80,4 +90,5 @@ export interface MockDb {
 
 /** Incrementar quando o seed mudar; o `load` do mock-data-source atualiza os dados salvos de versões anteriores. */
 // v7: setores novos (Construção Civil, Comércio, Transporte, Telecomunicações) e taxas das empresas.
-export const MOCK_DB_VERSION = 7
+// v8: busca de taxas na Prefeitura (inscrição municipal, acesso, buscas, revisão).
+export const MOCK_DB_VERSION = 8

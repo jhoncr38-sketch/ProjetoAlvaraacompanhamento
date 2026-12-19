@@ -78,12 +78,12 @@ const one = async (sql, params) => (await db.query(sql, params)).rows[0]
 const count = async (sql, params) => Number(Object.values(await one(sql, params))[0])
 
 console.log('\nCatálogo')
-await expectOk('9 setores, 14 licenças, 11 fontes pendentes, 30 CNAEs, 4 configurações', async () => {
+await expectOk('9 setores, 14 licenças, 11 fontes pendentes, 30 CNAEs, 5 configurações', async () => {
   assert((await count('select count(*) from public.sectors')) === 9, 'setores')
   assert((await count('select count(*) from public.license_types')) === 14, 'licenças')
   assert((await count("select count(*) from public.integration_providers where status = 'pendente'")) === 11, 'fontes')
   assert((await count('select count(*) from public.cnaes')) === 30, 'cnaes')
-  assert((await count('select count(*) from public.system_settings')) === 4, 'configurações')
+  assert((await count('select count(*) from public.system_settings')) === 5, 'configurações')
 })
 
 // --- usuários ----------------------------------------------------------
@@ -272,6 +272,161 @@ await expectOk('perfil Consulta não exclui taxa (nada acontece)', async () => {
   assert((await count('select count(*) from public.company_fees where id = $1', [FEE])) === 1, 'excluiu')
 })
 await expectError('empresa com taxa não pode ser excluída', () => db.exec(`delete from public.companies where id = '${companyId}'`), /foreign key|violates/)
+
+console.log('\nTaxas da Prefeitura (busca no extrato)')
+// Chave pública fictícia (só o formato importa aqui) e senha "trancada" fictícia em base64 (344 caracteres = RSA-2048).
+const PUBLIC_JWK = { kty: 'RSA', n: 'x'.repeat(342), e: 'AQAB', alg: 'RSA-OAEP-256' }
+const SEALED = 'A'.repeat(340) + 'AA=='
+const REG = '001.234-5'
+let robotId
+await expectOk('inscrição municipal: sem pontuação, zeros preservados; sem a chave, a inscrição é mantida', async () => {
+  await as(COLAB, () =>
+    db.query(
+      `select public.update_company(c.id, to_jsonb(c) || '{"municipal_registration":"001.234-5"}'::jsonb, '5611201', '{}') from public.companies c where c.id = $1`,
+      [companyId],
+    ),
+  )
+  assert((await one('select municipal_registration from public.companies where id = $1', [companyId])).municipal_registration === '0012345', 'normalização')
+  await as(COLAB, () =>
+    db.query(`select public.update_company(c.id, to_jsonb(c) - 'municipal_registration', '5611201', '{}') from public.companies c where c.id = $1`, [companyId]),
+  )
+  assert((await one('select municipal_registration from public.companies where id = $1', [companyId])).municipal_registration === '0012345', 'apagou')
+})
+await expectError('robô com chave PRIVADA é recusado', () =>
+  as(ADMIN, () => db.query('insert into public.portal_robots (name, public_key) values ($1, $2::jsonb)', ['Robô', JSON.stringify({ ...PUBLIC_JWK, d: 'segredo' })])),
+  /check/,
+)
+await expectOk('administrador cadastra o robô e guarda a senha trancada (status "pronta", com auditoria)', async () => {
+  robotId = (await as(ADMIN, () => one('insert into public.portal_robots (name, public_key) values ($1, $2::jsonb) returning id', ['Robô do escritório', JSON.stringify(PUBLIC_JWK)]))).id
+  const row = await as(ADMIN, () => one('select (public.set_portal_secret($1, $2, $3)).*', [companyId, robotId, SEALED]))
+  assert(row.status === 'pronta' && row.secret_set_by === ADMIN, JSON.stringify(row))
+  const log = await one("select new_values from public.audit_logs where table_name = 'company_portal_access' order by occurred_at desc limit 1")
+  assert(!JSON.stringify(log.new_values).includes(SEALED), 'senha trancada na auditoria')
+})
+await expectError('colaborador não configura a senha', () => as(COLAB, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, robotId, SEALED])), /administrador/)
+await expectError('ninguém lê a senha trancada pela API', () => as(ADMIN, () => db.query('select sealed_secret from public.company_portal_secrets')), /permission denied/)
+await expectError('busca exige a senha da Prefeitura configurada', async () => {
+  const other = await one("select id from public.companies where cnpj = '00000000000191'")
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${other.id}}`]))
+}, /não tem a senha/)
+await expectError('perfil Consulta não pede busca', () => as(READER, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`])), /não permite/)
+
+async function startJob(years) {
+  const batch = (await as(COLAB, () => one('select public.request_portal_fee_jobs($1::uuid[], $2::integer[]) as b', [`{${companyId}}`, years ? `{${years.join(',')}}` : null]))).b
+  const job = (await one('select id from public.portal_fee_jobs where batch_id = $1', [batch])).id
+  await db.query("update public.portal_fee_jobs set status = 'em_andamento', started_at = now() where id = $1", [job])
+  return { batch, job }
+}
+async function importItems(job, items, complete = true) {
+  const r = await as(COLAB, () => one('select public.import_portal_fees($1, $2, $3::jsonb, $4) as r', [job, REG, JSON.stringify(items), complete]))
+  await db.query("update public.portal_fee_jobs set status = 'concluida', finished_at = now() where id = $1", [job])
+  return r.r
+}
+const LIC_3 = { tax_name: 'TAXA LICENCA OPERACAO', fiscal_year: 2026, installment: '3', entry_code: '0004471', due_date: '2026-09-10', launched_amount: 520.0, updated_amount: 560.12, charges_amount: 41.38, total: 601.5, days_overdue: 100, municipal_status: 'ABERTO' }
+const TLFF_1 = { tax_name: 'TLFF', fiscal_year: 2026, installment: '1', entry_code: '0009102', due_date: '2026-03-10', launched_amount: 130.0, updated_amount: 139.4, charges_amount: 9.41, total: 148.81, days_overdue: 284, municipal_status: 'ABERTO' }
+const LIC_4_2027 = { tax_name: 'TAXA LICENCA OPERACAO', fiscal_year: 2027, installment: '4', entry_code: '0004472', due_date: '2027-01-10', total: 520.0 }
+const portalFees = () => db.query("select * from public.company_fees where company_id = $1 and origin = 'prefeitura' order by due_date", [companyId]).then((r) => r.rows)
+
+await expectOk('uma busca ativa por empresa; cancelar o lote tira da fila', async () => {
+  const { batch } = await (async () => {
+    const b = (await as(COLAB, () => one('select public.request_portal_fee_jobs($1::uuid[], null) as b', [`{${companyId}}`]))).b
+    return { batch: b }
+  })()
+  let blocked = false
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`])).catch((e) => {
+    blocked = /em andamento/.test(e.message)
+  })
+  assert(blocked, 'permitiu duas buscas')
+  assert((await as(COLAB, () => one('select public.cancel_portal_fee_batch($1) as n', [batch]))).n === 1, 'cancelou')
+  assert((await one('select status from public.portal_fee_jobs where batch_id = $1', [batch])).status === 'cancelada', 'status')
+})
+await expectOk('gravação: exercício 2026 importa as 2 taxas (R$ 601,50 + R$ 148,81 = R$ 750,31); 2027 fica fora', async () => {
+  const { job } = await startJob([2026])
+  const r = await importItems(job, [LIC_3, TLFF_1, LIC_4_2027])
+  assert(r.incluidas === 2 && r.fora_do_filtro === 1 && r.revisao === 0, JSON.stringify(r))
+  const fees = await portalFees()
+  assert(fees.length === 2, 'quantidade')
+  assert(fees.reduce((s, f) => s + Number(f.amount), 0).toFixed(2) === '750.31', 'soma')
+  assert(fees[0].description === 'TLFF 2026 · parcela 1' && fees[1].description === 'TAXA LICENCA OPERACAO 2026 · parcela 3', fees.map((f) => f.description).join())
+  assert(fees.every((f) => f.status === 'a_enviar' && f.municipal_registration === '0012345' && f.entry_code.startsWith('000')), 'campos')
+  assert((await one('select municipal_registration from public.portal_fee_jobs where id = $1', [job])).municipal_registration === '0012345', 'inscrição na busca')
+})
+await expectOk('repetir a busca não duplica: continuam 2 lançamentos de 2026', async () => {
+  const { job } = await startJob([2026])
+  const r = await importItems(job, [LIC_3, TLFF_1, LIC_4_2027])
+  assert(r.incluidas === 0 && r.mantidas === 2 && r.atualizadas === 0, JSON.stringify(r))
+  assert((await portalFees()).length === 2, 'duplicou')
+})
+await expectOk('envio e pagamento continuam editáveis; valor, vencimento e descrição da Prefeitura não', async () => {
+  const tlff = (await portalFees())[0]
+  await as(COLAB, () => db.query("update public.company_fees set status = 'enviada', sent_at = '2026-12-19', amount = 1, description = 'X', notes = 'pelo WhatsApp' where id = $1", [tlff.id]))
+  const f = await one('select status, sent_at::text, amount::text, description, notes from public.company_fees where id = $1', [tlff.id])
+  assert(f.status === 'enviada' && f.notes === 'pelo WhatsApp' && f.amount === '148.81' && f.description === 'TLFF 2026 · parcela 1', JSON.stringify(f))
+})
+await expectError('taxa "da Prefeitura" não entra por fora da busca', () =>
+  as(COLAB, () => db.query("insert into public.company_fees (company_id, description, due_date, origin, tax_name, fiscal_year, installment, entry_code) values ($1, 'X', '2027-01-10', 'prefeitura', 'TLFF', 2026, '9', '1')", [companyId])),
+  /só entram pela busca/,
+)
+await expectError('perfil Consulta não importa extrato', async () => {
+  const { job } = await startJob([2026])
+  try {
+    await as(READER, () => db.query('select public.import_portal_fees($1, $2, $3::jsonb, true)', [job, REG, '[]']))
+  } finally {
+    await db.query("update public.portal_fee_jobs set status = 'cancelada' where id = $1", [job])
+  }
+}, /permissão/)
+await expectOk('consulta incompleta não aponta taxa sumida', async () => {
+  const { job } = await startJob([2026])
+  const r = await importItems(job, [], false)
+  assert(r.revisao === 0 && r.lidas === 0 && r.completa === false, JSON.stringify(r))
+})
+await expectOk('valor mudou depois do envio e taxa sumiu do extrato: as duas vão para revisão, nada vira "paga"', async () => {
+  const { job } = await startJob([2026])
+  const r = await importItems(job, [{ ...TLFF_1, updated_amount: 142.5, charges_amount: 9.5, total: 152 }])
+  assert(r.atualizadas === 1 && r.revisao === 2, JSON.stringify(r))
+  const fees = await portalFees()
+  assert(fees.length === 2 && fees.every((f) => f.status !== 'paga'), 'marcou paga ou excluiu')
+  assert(fees[0].amount === '152.00' && fees[0].status === 'enviada', JSON.stringify(fees[0]))
+  const kinds = (await db.query("select kind from public.fee_reviews where company_id = $1 and status = 'pendente' order by kind", [companyId])).rows.map((x) => x.kind)
+  assert(kinds.join() === 'sumiu_do_extrato,valor_alterado_apos_envio', kinds.join())
+})
+await expectOk('tributo desconhecido, identificação incompleta e possível duplicidade com taxa manual vão para revisão', async () => {
+  await as(COLAB, () => db.query("insert into public.company_fees (company_id, description, amount, due_date, status, sent_at, notes) values ($1, 'TLFF 2ª parcela', 99.90, '2026-08-10', 'enviada', '2026-07-30', 'manual')", [companyId]))
+  const { job } = await startJob([2026])
+  const r = await importItems(job, [
+    { ...TLFF_1, total: 152 },
+    { tax_name: 'TAXA DE PUBLICIDADE', fiscal_year: 2026, installment: '1', entry_code: '0007000', due_date: '2026-05-10', total: 80 },
+    { tax_name: 'TLFF', fiscal_year: 2026, installment: '2', entry_code: '0009103', due_date: '2026-08-10', total: 99.9 },
+    { tax_name: 'TLFF', fiscal_year: 2026, due_date: '2026-11-10', total: 60 },
+  ])
+  assert(r.revisao === 4 && r.incluidas === 0, JSON.stringify(r)) // 3 novos + a taxa que continua sumida
+  assert((await portalFees()).length === 2, 'importou sem revisão')
+})
+await expectError('perfil Consulta não resolve revisão', async () => {
+  const rv = await one("select id from public.fee_reviews where kind = 'tributo_desconhecido'")
+  await as(READER, () => db.query('select public.resolve_fee_review($1, $2)', [rv.id, 'ignorar']))
+}, /não permite/)
+await expectOk('"mesma taxa" liga a taxa manual ao lançamento, preservando envio e observações; ignorado não volta', async () => {
+  const dup = await one("select id, fee_id from public.fee_reviews where kind = 'possivel_duplicidade'")
+  await as(COLAB, () => db.query('select public.resolve_fee_review($1, $2)', [dup.id, 'mesma_taxa']))
+  const f = await one('select origin, entry_code, status, notes, description from public.company_fees where id = $1', [dup.fee_id])
+  assert(f.origin === 'prefeitura' && f.entry_code === '0009103' && f.status === 'enviada' && f.notes === 'manual' && f.description === 'TLFF 2ª parcela', JSON.stringify(f))
+  const unknown = await one("select id from public.fee_reviews where kind = 'tributo_desconhecido'")
+  await as(COLAB, () => db.query('select public.resolve_fee_review($1, $2)', [unknown.id, 'ignorar']))
+  let again = false
+  await as(COLAB, () => db.query('select public.resolve_fee_review($1, $2)', [unknown.id, 'ignorar'])).catch(() => {
+    again = true
+  })
+  assert(again, 'revisou duas vezes')
+  const { job } = await startJob([2026])
+  const r = await importItems(job, [
+    { ...TLFF_1, total: 152 },
+    { tax_name: 'TAXA DE PUBLICIDADE', fiscal_year: 2026, installment: '1', entry_code: '0007000', due_date: '2026-05-10', total: 80 },
+    { tax_name: 'TLFF', fiscal_year: 2026, installment: '2', entry_code: '0009103', due_date: '2026-08-10', total: 99.9 },
+  ], false)
+  assert(r.incluidas === 0 && r.mantidas === 3, JSON.stringify(r))
+  assert((await count("select count(*) from public.fee_reviews where kind = 'tributo_desconhecido'")) === 1, 'voltou para a revisão')
+})
 
 console.log('\nAlertas, auditoria e busca')
 await expectOk('alerta com mesma dedupe_key não duplica enquanto aberto', async () => {

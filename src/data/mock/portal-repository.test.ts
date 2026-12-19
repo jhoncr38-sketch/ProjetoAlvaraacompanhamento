@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createDemoDatabase } from '@/data/mock/demo-seed'
+import { createMockDataSource } from '@/data/mock/mock-data-source'
+import type { DataSource } from '@/data/types'
+import { sealSecret } from '@/lib/seal'
+
+const TODAY = '2026-12-19'
+let ds: DataSource
+
+async function readyCompanies() {
+  const access = await ds.portal.listAccess()
+  return access.filter((a) => a.status === 'pronta').map((a) => a.companyId)
+}
+
+async function waitBatch(batchId: string) {
+  await vi.waitFor(
+    async () => {
+      const jobs = await ds.portal.listJobs({ batchId })
+      expect(jobs.every((j) => ['concluida', 'falhou', 'cancelada'].includes(j.status))).toBe(true)
+    },
+    { timeout: 4000, interval: 20 },
+  )
+  return ds.portal.listJobs({ batchId })
+}
+
+beforeEach(() => {
+  ds = createMockDataSource({ latencyMs: 0, storage: null, today: () => TODAY, robotStepMs: 0 })
+})
+
+describe('busca de taxas na Prefeitura (demonstração, robô simulado)', () => {
+  it('a demonstração traz um robô, empresas com senha e uma com a senha recusada', async () => {
+    expect((await ds.portal.listRobots())[0]).toMatchObject({ active: true })
+    const access = await ds.portal.listAccess()
+    expect(access.filter((a) => a.status === 'pronta').length).toBeGreaterThanOrEqual(3)
+    expect(access.some((a) => a.status === 'senha_recusada')).toBe(true)
+  })
+
+  it('busca uma empresa: importa as taxas do exercício, registra o resultado e não duplica ao repetir', async () => {
+    const [companyId] = await readyCompanies()
+    const batch = await ds.portal.requestJobs([companyId!], [2026])
+    const [job] = await waitBatch(batch)
+    expect(job).toMatchObject({ status: 'concluida', fiscalYears: [2026] })
+    expect(job!.result).toMatchObject({ included: 3, outsideFilter: 1, review: 1, complete: true })
+    expect(job!.municipalRegistration).toMatch(/^\d+$/)
+    const fees = (await ds.fees.list({ companyId })).filter((f) => f.origin === 'prefeitura')
+    expect(fees).toHaveLength(3)
+    expect(fees.every((f) => f.status === 'a_enviar' && f.fiscalYear === 2026 && f.entryCode)).toBe(true)
+    expect((await ds.portal.listAccess()).find((a) => a.companyId === companyId)?.lastSuccessAt).toBeTruthy()
+
+    const again = await waitBatch(await ds.portal.requestJobs([companyId!], [2026]))
+    expect(again[0]!.result).toMatchObject({ included: 0, kept: 3, review: 1 })
+    expect((await ds.fees.list({ companyId })).filter((f) => f.origin === 'prefeitura')).toHaveLength(3)
+  })
+
+  it('várias empresas em sequência: a que cai em verificação (CAPTCHA) falha com "Intervenção necessária" e as outras seguem', async () => {
+    const ready = await readyCompanies()
+    const jobs = await waitBatch(await ds.portal.requestJobs(ready, null))
+    const failed = jobs.filter((j) => j.status === 'falhou')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]!.message).toMatch(/Intervenção necessária/)
+    expect(failed[0]!.failedStep).toMatch(/senha/)
+    expect(jobs.filter((j) => j.status === 'concluida')).toHaveLength(ready.length - 1)
+    expect((await ds.portal.listAccess()).find((a) => a.companyId === failed[0]!.companyId)?.status).toBe('intervencao')
+  })
+
+  it('cancelar o lote tira da fila o que não começou', async () => {
+    ds = createMockDataSource({ latencyMs: 0, storage: null, today: () => TODAY, robotStepMs: 30 })
+    const ready = await readyCompanies()
+    const batch = await ds.portal.requestJobs(ready.slice(0, 3), [2026])
+    await ds.portal.cancelBatch(batch)
+    const jobs = await waitBatch(batch)
+    expect(jobs.filter((j) => j.status === 'cancelada').length).toBeGreaterThanOrEqual(2)
+    expect(jobs.filter((j) => j.status === 'concluida').length).toBeLessThanOrEqual(1)
+  })
+
+  it('não busca empresa sem senha, com a senha recusada ou que já está em busca', async () => {
+    const access = await ds.portal.listAccess()
+    const without = (await ds.companies.list()).find((c) => !access.some((a) => a.companyId === c.id))!
+    await expect(ds.portal.requestJobs([without.id], null)).rejects.toThrow(/não configurada/)
+    const refused = access.find((a) => a.status === 'senha_recusada')!
+    await expect(ds.portal.requestJobs([refused.companyId], null)).rejects.toThrow(/recusou/)
+    ds = createMockDataSource({ latencyMs: 0, storage: null, today: () => TODAY, robotStepMs: 50 })
+    const [companyId] = await readyCompanies()
+    await ds.portal.requestJobs([companyId!], null)
+    await expect(ds.portal.requestJobs([companyId!], null)).rejects.toThrow(/em andamento/)
+  })
+
+  it('senha trancada no navegador com a chave do robô: status "pronta" e a senha não fica guardada', async () => {
+    const [robot] = await ds.portal.listRobots()
+    const access = await ds.portal.listAccess()
+    const company = (await ds.companies.list()).find((c) => !access.some((a) => a.companyId === c.id))!
+    const sealed = await sealSecret(robot!.publicKey, 'senha-ficticia-123')
+    expect(sealed).not.toContain('senha-ficticia')
+    expect((await ds.portal.setSecret(company.id, robot!.id, sealed)).status).toBe('pronta')
+    const store = new Map<string, string>()
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as unknown as Storage
+    const persisted = createMockDataSource({ latencyMs: 0, storage, today: () => TODAY, robotStepMs: 0 })
+    await persisted.portal.setSecret((await persisted.companies.list())[0]!.id, robot!.id, sealed)
+    expect([...store.values()].join()).not.toContain(sealed)
+  })
+
+  it('só o administrador configura a senha; perfil Consulta não busca nem revisa', async () => {
+    const [robot] = await ds.portal.listRobots()
+    const [companyId] = await readyCompanies()
+    const sealed = await sealSecret(robot!.publicKey, 'x')
+    await ds.demo!.switchUser('contador')
+    await expect(ds.portal.setSecret(companyId!, robot!.id, sealed)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await ds.demo!.switchUser('consulta')
+    await expect(ds.portal.requestJobs([companyId!], null)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(await ds.portal.listJobs()).toEqual([])
+  })
+
+  it('revisão: tributo fora da lista pode ser importado ou ignorado, e a decisão vale para as próximas buscas', async () => {
+    const ready = await readyCompanies()
+    await waitBatch(await ds.portal.requestJobs(ready, [2026]))
+    const pending = await ds.portal.listReviews({ status: 'pendente' })
+    const unknown = pending.filter((r) => r.kind === 'tributo_desconhecido')
+    expect(unknown.length).toBeGreaterThan(0)
+    const [first, second] = unknown
+    await ds.portal.resolveReview(first!.id, 'importar')
+    expect((await ds.fees.list({ companyId: first!.companyId })).some((f) => f.taxName === 'TAXA DE PUBLICIDADE')).toBe(true)
+    await expect(ds.portal.resolveReview(first!.id, 'importar')).rejects.toThrow(/já foi revisado/)
+    if (second) {
+      await ds.portal.resolveReview(second.id, 'ignorar')
+      const again = await waitBatch(await ds.portal.requestJobs([second.companyId], [2026]))
+      expect(again[0]!.result?.review).toBe(0)
+    }
+  })
+
+  it('taxa da Prefeitura: envio e pagamento mudam, valor e vencimento continuam os do extrato', async () => {
+    const [companyId] = await readyCompanies()
+    await waitBatch(await ds.portal.requestJobs([companyId!], [2026]))
+    const fee = (await ds.fees.list({ companyId })).find((f) => f.origin === 'prefeitura')!
+    const updated = await ds.fees.update(fee.id, { companyId: fee.companyId, companyLicenseId: null, description: 'outra', amount: 1, dueDate: '2030-01-01', status: 'enviada', sentAt: TODAY, paidAt: null, notes: 'WhatsApp' }, null)
+    expect(updated).toMatchObject({ status: 'enviada', notes: 'WhatsApp', amount: fee.amount, dueDate: fee.dueDate, description: fee.description })
+  })
+
+  it('dados salvos na versão 7 ganham a busca na Prefeitura sem perder nada', async () => {
+    const legacy = createDemoDatabase(TODAY) as unknown as Record<string, unknown>
+    for (const key of ['portalRobots', 'portalAccess', 'portalJobs', 'feeReviews', 'demoPortalCaptcha']) delete legacy[key]
+    legacy.companies = (legacy.companies as Record<string, unknown>[]).map(({ municipalRegistration: _m, ...c }) => c)
+    ;(legacy.companies as { legalName: string }[])[0]!.legalName = 'Empresa Alterada Pelo Usuário'
+    legacy.version = 7
+    const store = new Map<string, string>([['alexandre-alvaras:demo-db', JSON.stringify(legacy)]])
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as unknown as Storage
+    const upgraded = createMockDataSource({ latencyMs: 0, storage, today: () => TODAY, robotStepMs: 0 })
+    expect((await upgraded.companies.list())[0]?.legalName).toBe('Empresa Alterada Pelo Usuário')
+    expect((await upgraded.portal.listRobots()).length).toBe(1)
+    expect((await upgraded.portal.listAccess()).length).toBeGreaterThan(0)
+    expect((await upgraded.fees.list()).every((f) => f.origin === 'manual')).toBe(true)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(8)
+  })
+})

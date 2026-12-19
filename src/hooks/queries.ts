@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useDataSource } from '@/app/data-context'
 import type { AlertFilter, ConsultationFilter } from '@/data/types'
+import type { PortalFeeJob } from '@/domain/types'
 import { todayISO } from '@/domain/dates'
 import { buildCompanyOverviews } from '@/domain/monitoring'
+import { isJobActive } from '@/domain/portal-fees'
 
 export const qk = {
   catalog: ['catalog'] as const,
@@ -14,6 +16,10 @@ export const qk = {
   alerts: (f: AlertFilter = {}) => ['alerts', f] as const,
   documents: (f: { companyId?: string; companyLicenseId?: string } = {}) => ['documents', f] as const,
   fees: (f: { companyId?: string } = {}) => ['fees', f] as const,
+  portalRobots: ['portal', 'robots'] as const,
+  portalAccess: ['portal', 'access'] as const,
+  portalJobs: (f: { companyId?: string; batchId?: string } = {}) => ['portal', 'jobs', f] as const,
+  feeReviews: (f: { companyId?: string } = {}) => ['portal', 'reviews', f] as const,
   audit: (f: { companyId?: string; limit?: number } = {}) => ['audit', f] as const,
   users: ['users'] as const,
   notifications: ['notifications'] as const,
@@ -58,6 +64,48 @@ export function useDocuments(filter: { companyId?: string; companyLicenseId?: st
 export function useFees(filter: { companyId?: string } = {}) {
   const ds = useDataSource()
   return useQuery({ queryKey: qk.fees(filter), queryFn: () => ds.fees.list(filter) })
+}
+
+export function usePortalRobots() {
+  const ds = useDataSource()
+  return useQuery({ queryKey: qk.portalRobots, queryFn: () => ds.portal.listRobots() })
+}
+
+export function usePortalAccess() {
+  const ds = useDataSource()
+  return useQuery({ queryKey: qk.portalAccess, queryFn: () => ds.portal.listAccess() })
+}
+
+/**
+ * Buscas na Prefeitura; enquanto alguma estiver na fila ou em andamento, atualiza a cada 1,5 s.
+ * Quando uma busca termina, recarrega as taxas, as revisões e o acesso (o robô mexeu neles).
+ */
+export function usePortalJobs(filter: { companyId?: string; batchId?: string } = {}, enabled = true) {
+  const ds = useDataSource()
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: qk.portalJobs(filter),
+    queryFn: async () => {
+      const previous = client.getQueryData<PortalFeeJob[]>(qk.portalJobs(filter))
+      const jobs = await ds.portal.listJobs(filter)
+      if (previous) {
+        const before = new Map(previous.map((j) => [j.id, j.status]))
+        const finished = jobs.some((j) => !isJobActive(j.status) && (before.has(j.id) ? isJobActive(before.get(j.id)!) : true))
+        if (finished) {
+          for (const queryKey of [['fees'], ['portal', 'reviews'], ['portal', 'access'], ['audit']]) void client.invalidateQueries({ queryKey })
+        }
+      }
+      return jobs
+    },
+    enabled,
+    refetchInterval: (query) => (query.state.data?.some((j) => isJobActive(j.status)) ? 1500 : false),
+  })
+}
+
+/** Itens da Prefeitura pendentes de revisão. */
+export function useFeeReviews(filter: { companyId?: string } = {}) {
+  const ds = useDataSource()
+  return useQuery({ queryKey: qk.feeReviews(filter), queryFn: () => ds.portal.listReviews({ ...filter, status: 'pendente' }) })
 }
 
 export function useAuditLogs(filter: { companyId?: string; limit?: number } = {}, enabled = true) {
@@ -136,6 +184,8 @@ export function useInvalidate() {
       alerts: () => client.invalidateQueries({ queryKey: ['alerts'] }),
       documents: () => Promise.all(['documents', 'audit', 'search'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
       fees: () => Promise.all(['fees', 'audit'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
+      /** Buscas, acessos e revisões da Prefeitura, e as taxas que elas mexem. */
+      portal: () => Promise.all(['portal', 'fees', 'audit'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
       catalog: () => Promise.all(['catalog', 'audit'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
       all: () => client.invalidateQueries(),
     }),
