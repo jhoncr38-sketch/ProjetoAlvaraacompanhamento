@@ -107,21 +107,63 @@ function isExpiringWithin(e: EvaluatedLicense, days: number): boolean {
   return evaluation.daysRemaining !== null && evaluation.daysRemaining >= 0 && evaluation.daysRemaining <= days
 }
 
+export type DashboardKpi = keyof DashboardMetrics
+
+export interface KpiLicenseItem {
+  overview: CompanyOverview
+  item: EvaluatedLicense
+}
+
+/** O que está por trás de cada número do topo: empresas ou licenças. */
+export type KpiDetails =
+  | { kind: 'companies'; companies: CompanyOverview[] }
+  | { kind: 'licenses'; licenses: KpiLicenseItem[] }
+
+const isExpiredApplicable = (e: EvaluatedLicense) => e.license.applicability === 'aplicavel' && e.evaluation.status === 'vencida'
+
+/**
+ * Itens de um KPI do topo. Empresas em ordem alfabética; licenças pelo prazo
+ * (as vencidas há mais tempo e as que vencem antes primeiro).
+ */
+export function kpiDetails(overviews: readonly CompanyOverview[], settings: SystemSettings, kpi: DashboardKpi): KpiDetails {
+  const monitored = overviews
+    .filter((o) => o.monitored)
+    .sort((a, b) => a.company.legalName.localeCompare(b.company.legalName, 'pt-BR'))
+  const licensesWhere = (keep: (e: EvaluatedLicense) => boolean): KpiDetails => ({
+    kind: 'licenses',
+    licenses: monitored
+      .flatMap((overview) => overview.licenses.filter(keep).map((item) => ({ overview, item })))
+      .sort((a, b) => (a.item.evaluation.daysRemaining ?? 0) - (b.item.evaluation.daysRemaining ?? 0)),
+  })
+  switch (kpi) {
+    case 'monitoredCompanies':
+      return { kind: 'companies', companies: monitored }
+    case 'fullyRegularCompanies':
+      return { kind: 'companies', companies: monitored.filter((o) => o.health === 'regular') }
+    case 'expiredLicenses':
+      return licensesWhere(isExpiredApplicable)
+    case 'expiringWithin30':
+      return licensesWhere((e) => isExpiringWithin(e, settings.expirationThresholds.attentionDays))
+    case 'expiringWithin60':
+      return licensesWhere((e) => isExpiringWithin(e, settings.expirationThresholds.preventiveDays))
+  }
+}
+
 /** KPIs do topo. "Vencem em até 60 dias" é cumulativo (inclui as que vencem em até 30). */
 export function computeDashboardMetrics(
   overviews: readonly CompanyOverview[],
   settings: SystemSettings,
 ): DashboardMetrics {
-  const monitored = overviews.filter((o) => o.monitored)
-  const licenses = monitored.flatMap((o) => o.licenses)
+  const count = (kpi: DashboardKpi) => {
+    const d = kpiDetails(overviews, settings, kpi)
+    return d.kind === 'companies' ? d.companies.length : d.licenses.length
+  }
   return {
-    monitoredCompanies: monitored.length,
-    expiredLicenses: licenses.filter(
-      (l) => l.license.applicability === 'aplicavel' && l.evaluation.status === 'vencida',
-    ).length,
-    expiringWithin30: licenses.filter((l) => isExpiringWithin(l, settings.expirationThresholds.attentionDays)).length,
-    expiringWithin60: licenses.filter((l) => isExpiringWithin(l, settings.expirationThresholds.preventiveDays)).length,
-    fullyRegularCompanies: monitored.filter((o) => o.health === 'regular').length,
+    monitoredCompanies: count('monitoredCompanies'),
+    expiredLicenses: count('expiredLicenses'),
+    expiringWithin30: count('expiringWithin30'),
+    expiringWithin60: count('expiringWithin60'),
+    fullyRegularCompanies: count('fullyRegularCompanies'),
   }
 }
 

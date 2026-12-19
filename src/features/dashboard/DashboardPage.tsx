@@ -1,12 +1,13 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { usePageMeta } from '@/app/page-meta'
 import { ErrorState, Skeleton } from '@/components/ui/States'
 import { brand } from '@/config/brand'
-import { computeDashboardMetrics, computeSectorSummaries } from '@/domain/monitoring'
+import { computeDashboardMetrics, computeSectorSummaries, kpiDetails, type DashboardKpi } from '@/domain/monitoring'
 import { useMonitor } from '@/hooks/queries'
 import { MonitorWorkspace } from '../sectors/MonitorWorkspace'
 import { KpiCards } from './KpiCards'
+import { KpiDetailsModal } from './KpiDetailsModal'
 import { SECTOR_GRID, SectorCards, sectorGridStyle } from './SectorCards'
 
 export function DashboardPage() {
@@ -15,6 +16,8 @@ export function DashboardPage() {
   const [params, setParams] = useSearchParams()
 
   const metrics = useMemo(() => (overviews && catalog ? computeDashboardMetrics(overviews, catalog.settings) : undefined), [overviews, catalog])
+  const [openKpi, setOpenKpi] = useState<DashboardKpi | null>(null)
+  const details = useMemo(() => (openKpi && overviews && catalog ? kpiDetails(overviews, catalog.settings, openKpi) : null), [openKpi, overviews, catalog])
   const summaries = useMemo(() => (overviews && catalog ? computeSectorSummaries(catalog.sectors, overviews) : []), [overviews, catalog])
 
   const selectedSlug = params.get('setor') ?? summaries[0]?.sector.slug ?? null
@@ -24,7 +27,8 @@ export function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-[14px] pt-[2px]">
-      <KpiCards metrics={metrics} />
+      <KpiCards metrics={metrics} onSelect={setOpenKpi} />
+      <KpiDetailsModal kpi={openKpi} details={details} onClose={() => setOpenKpi(null)} />
 
       {summaries.length === 0 ? (
         <div className={SECTOR_GRID} style={sectorGridStyle(5)}>

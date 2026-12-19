@@ -11,6 +11,7 @@ import {
   companyHealthLabel,
   computeDashboardMetrics,
   computeSectorSummaries,
+  kpiDetails,
   nextExpiration,
   rankCompanies,
 } from './monitoring'
@@ -294,6 +295,18 @@ describe('indicadores', () => {
       expiringWithin60: 3,
       fullyRegularCompanies: 1,
     })
+  })
+
+  it('lista o que cada KPI contou, pelo prazo ou pelo nome', () => {
+    const ids = (kpi: Parameters<typeof kpiDetails>[2]) => {
+      const d = kpiDetails(overviews, DEFAULT_SETTINGS, kpi)
+      return d.kind === 'companies' ? d.companies.map((o) => o.company.id) : d.licenses.map((l) => l.item.license.id)
+    }
+    expect(ids('monitoredCompanies')).toEqual(['bad', 'ok', 'warn'])
+    expect(ids('expiredLicenses')).toEqual(['bad-a'])
+    expect(ids('expiringWithin30')).toEqual(['bad-b', 'warn-a'])
+    expect(ids('expiringWithin60')).toEqual(['bad-b', 'warn-a', 'warn-b'])
+    expect(ids('fullyRegularCompanies')).toEqual(['ok'])
   })
 
   it('resume o setor por situação das empresas', () => {
