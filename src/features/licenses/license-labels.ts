@@ -1,7 +1,8 @@
 import type { CatalogSnapshot } from '@/data/types'
+import { formatExpirationSpan } from '@/domain/dates'
 import { EXPIRATION_LEVEL_LABEL, LICENSE_STATUS_LABEL } from '@/domain/labels'
 import type { LicenseEvaluation } from '@/domain/license-status'
-import type { Company, LicenseType } from '@/domain/types'
+import type { Company, ISODate, LicenseType } from '@/domain/types'
 
 /** "Prefeitura (Teresina)" para órgãos municipais; demais usam o nome do órgão. */
 export function agencyLabel(type: LicenseType, company: Pick<Company, 'address'>): string {
@@ -14,9 +15,10 @@ export function providerLabel(catalog: CatalogSnapshot, code: string | null, sho
   return p ? (short ? p.shortName : p.name) : code
 }
 
-export function evaluationTitle(e: LicenseEvaluation): string {
+export function evaluationTitle(e: LicenseEvaluation, expiresAt: ISODate | null = null): string {
   const base = LICENSE_STATUS_LABEL[e.status]
   if (e.daysRemaining === null) return base
-  if (e.daysRemaining < 0) return `${base} — venceu há ${-e.daysRemaining} dia(s)`
-  return `${base} — ${EXPIRATION_LEVEL_LABEL[e.level]}, vence em ${e.daysRemaining} dia(s)`
+  const span = expiresAt ? formatExpirationSpan(expiresAt, e.daysRemaining) : `${Math.abs(e.daysRemaining)} dia(s)`
+  if (e.daysRemaining < 0) return `${base} — venceu há ${span}`
+  return `${base} — ${EXPIRATION_LEVEL_LABEL[e.level]}, vence em ${span}`
 }

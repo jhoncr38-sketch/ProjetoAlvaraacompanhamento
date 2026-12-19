@@ -1,3 +1,4 @@
+import { formatExpirationSpan } from './dates'
 import { formatDate } from './format'
 import { FIELD_LABEL, LICENSE_SITUATION_LABEL } from './labels'
 import type { EvaluatedLicense } from './monitoring'
@@ -45,7 +46,10 @@ export function expirationAlertFor(companyId: string, companyName: string, e: Ev
         ...base,
         category: 'vencimento_proximo',
         priority,
-        title: `${type.name} vence em ${days} dia${days === 1 ? '' : 's'}`,
+        title:
+          days !== null && license.expiresAt
+            ? `${type.name} vence em ${formatExpirationSpan(license.expiresAt, days)}`
+            : `${type.name} vence em ${days} dia${days === 1 ? '' : 's'}`,
         message: `${companyName}: ${type.name} vence em ${formatDate(license.expiresAt)}.`,
         dedupeKey: `vencimento:${license.id}:${license.expiresAt}:${evaluation.level}`,
       }

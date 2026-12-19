@@ -13,6 +13,7 @@ import { Table, TableFrame, TD, TH, THead, TR } from '@/components/ui/Table'
 import { SECTOR_ICONS, sectorTheme } from '@/config/sector-theme'
 import type { CatalogSnapshot } from '@/data/types'
 import { formatCnpj, normalizeCnpj } from '@/domain/cnpj'
+import { formatExpirationSpan } from '@/domain/dates'
 import { formatDate } from '@/domain/format'
 import { EXPIRATION_LEVEL_LABEL, LICENSE_STATUS_LABEL } from '@/domain/labels'
 import {
@@ -52,39 +53,43 @@ export function sectorTableColumns(catalog: CatalogSnapshot, sectorId: string): 
 function cellLabel(type: LicenseType, e: EvaluatedLicense | undefined) {
   if (!e) return `${type.name}: não monitorada`
   const { status, level, daysRemaining } = e.evaluation
+  const expiresAt = e.license.expiresAt
   let detail = LICENSE_STATUS_LABEL[status]
-  if (status === 'atencao' && daysRemaining !== null) detail = `${EXPIRATION_LEVEL_LABEL[level]} — vence em ${daysRemaining} dia(s)`
-  if (status === 'vencida' && daysRemaining !== null && daysRemaining < 0) detail = `Vencida há ${-daysRemaining} dia(s)`
+  if (status === 'atencao' && daysRemaining !== null && expiresAt) detail = `${EXPIRATION_LEVEL_LABEL[level]} — vence em ${formatExpirationSpan(expiresAt, daysRemaining)}`
+  if (status === 'vencida' && daysRemaining !== null && daysRemaining < 0 && expiresAt) detail = `Vencida há ${formatExpirationSpan(expiresAt, daysRemaining)}`
   return `${type.name}: ${detail}`
 }
 
 function dueTitle(next: NextExpiration) {
   const d = next.daysRemaining
-  const when = d < 0 ? `Vencida há ${-d} dia(s)` : d === 0 ? 'Vence hoje' : `Vence em ${d} dia(s)`
+  const span = formatExpirationSpan(next.date, d)
+  const when = d < 0 ? `Vencida há ${span}` : d === 0 ? 'Vence hoje' : `Vence em ${span}`
   return `${when} — ${next.licenseName}`
 }
 
-/** Selo ao lado da data quando já venceu ou faltam poucos dias. */
-function DuePill({ days }: { days: number }) {
+/** Selo ao lado da data quando já venceu ou faltam poucos dias: "há 3 meses e 5 dias". */
+function DuePill({ next }: { next: NextExpiration }) {
+  const days = next.daysRemaining
   const overdue = days < 0
   return (
     <span
       className={cn(
-        'inline-flex h-[18px] items-center rounded-full px-1.5 text-[11px] font-semibold',
+        'inline-flex max-w-full items-center rounded-[9px] px-1.5 py-px text-[11px] leading-4 font-semibold whitespace-normal',
         overdue ? 'bg-danger-soft text-danger-ink' : 'bg-warn-soft text-[#b86500]',
       )}
     >
-      {overdue ? `há ${-days}d` : days === 0 ? 'hoje' : `em ${days}d`}
+      {days === 0 ? 'hoje' : `${overdue ? 'há' : 'em'} ${formatExpirationSpan(next.date, days)}`}
     </span>
   )
 }
 
+/** Data do próximo vencimento; o selo fica ao lado ou, se não couber, logo abaixo. */
 function NextDue({ next, pillWithin }: { next: NextExpiration | null; pillWithin: number }) {
   if (!next) return <span className="text-muted">—</span>
   return (
-    <span className="inline-flex items-center gap-1.5" title={dueTitle(next)}>
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5" title={dueTitle(next)}>
       {formatDate(next.date)}
-      {next.daysRemaining <= pillWithin && <DuePill days={next.daysRemaining} />}
+      {next.daysRemaining <= pillWithin && <DuePill next={next} />}
     </span>
   )
 }
@@ -292,7 +297,7 @@ export function SectorCompaniesPanel({
                         Status
                       </SortHeader>
                     </TH>
-                    <TH className="w-[148px] px-2.5" aria-sort={sort === 'vencimento' ? 'ascending' : undefined}>
+                    <TH className="w-[156px] px-2.5" aria-sort={sort === 'vencimento' ? 'ascending' : undefined}>
                       <SortHeader active={sort === 'vencimento'} onClick={() => changeSort('vencimento')} title="Ordenar por vencimento">
                         Próx. venc.
                       </SortHeader>
@@ -336,7 +341,7 @@ export function SectorCompaniesPanel({
                         <TD className="px-2">
                           <HealthBadge overview={o} />
                         </TD>
-                        <TD className="tabular px-2.5 text-[12.5px] whitespace-nowrap text-ink-soft">
+                        <TD className="tabular px-2.5 text-[12.5px] text-ink-soft">
                           <NextDue next={next} pillWithin={pillWithin} />
                         </TD>
                       </TR>

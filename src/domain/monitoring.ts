@@ -1,4 +1,5 @@
 import { evaluateCompanyHealth } from './company-health'
+import { formatExpirationSpan } from './dates'
 import { COMPANY_HEALTH_LABEL } from './labels'
 import { resolveLicenseStatus, type LicenseEvaluation } from './license-status'
 import { calculateRegularityIndex } from './regularity'
@@ -231,10 +232,15 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`
 }
 
-function expirationMessage(short: string, days: number): string {
+/** "3 meses e 5 dias" pelo calendário quando há data; senão, só os dias. */
+function span(expiresAt: ISODate | null, days: number): string {
+  return expiresAt ? formatExpirationSpan(expiresAt, days) : plural(Math.abs(days), 'dia', 'dias')
+}
+
+function expirationMessage(short: string, days: number, expiresAt: ISODate | null): string {
   if (days === 0) return `${short} vence hoje`
   if (days === 1) return `${short} vence amanhã`
-  return `${short} vence em ${days} dias`
+  return `${short} vence em ${span(expiresAt, days)}`
 }
 
 const LEVEL_RANK: Partial<Record<ExpirationLevel, number>> = {
@@ -253,7 +259,7 @@ function describe(e: EvaluatedLicense): AttentionDescription | null {
   switch (evaluation.status) {
     case 'vencida':
       return {
-        message: days !== null && days < 0 ? `${short} vencida há ${plural(-days, 'dia', 'dias')}` : `${short} vencida`,
+        message: days !== null && days < 0 ? `${short} vencida há ${span(e.license.expiresAt, days)}` : `${short} vencida`,
         tone: 'danger',
         rank: 0,
         daysRemaining: days,
@@ -262,7 +268,7 @@ function describe(e: EvaluatedLicense): AttentionDescription | null {
       return { message: `${short} pendente de regularização`, tone: 'danger', rank: 2, daysRemaining: days }
     case 'atencao': {
       const rank = LEVEL_RANK[evaluation.level] ?? 6
-      return { message: expirationMessage(short, days ?? 0), tone: rank <= 3 ? 'orange' : 'yellow', rank, daysRemaining: days }
+      return { message: expirationMessage(short, days ?? 0, e.license.expiresAt), tone: rank <= 3 ? 'orange' : 'yellow', rank, daysRemaining: days }
     }
     case 'em_renovacao':
       return { message: `${short} em renovação`, tone: 'yellow', rank: 5, daysRemaining: days }

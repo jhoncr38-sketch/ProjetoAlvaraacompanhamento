@@ -89,7 +89,7 @@ export function SummaryTab({
                     <p className="text-ink-soft">{agencyLabel(e.type, company)}</p>
                   </TD>
                   <TD className="border-l border-line-soft">
-                    <LicenseStatusLabel status={e.evaluation.status} title={evaluationTitle(e.evaluation)} className={cn(na && 'font-normal')} />
+                    <LicenseStatusLabel status={e.evaluation.status} title={evaluationTitle(e.evaluation, e.license.expiresAt)} className={cn(na && 'font-normal')} />
                   </TD>
                   <TD className="tabular border-l border-line-soft whitespace-nowrap">
                     {na ? '—' : e.license.expiresAt ? formatDate(e.license.expiresAt) : e.type.hasExpiration ? '—' : 'Sem validade'}

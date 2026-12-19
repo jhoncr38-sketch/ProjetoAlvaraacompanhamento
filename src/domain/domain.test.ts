@@ -3,7 +3,7 @@ import { changeAlertFor, describeChanges, expirationAlertFor } from './alert-rul
 import { detectChanges, type ConsultationSnapshot } from './change-detection'
 import { formatCnpj, isCnpjChecksumValid, isCnpjShapeValid } from './cnpj'
 import { evaluateCompanyHealth } from './company-health'
-import { addDays, daysBetween } from './dates'
+import { addDays, addMonths, calendarDiff, daysBetween, formatCalendarSpan, formatExpirationSpan } from './dates'
 import { classifyExpiration, resolveLicenseStatus } from './license-status'
 import { suggestLicenses, suggestSector } from './licensing-profile'
 import {
@@ -28,6 +28,32 @@ describe('datas', () => {
     expect(daysBetween(TODAY, '2026-10-28')).toBe(24)
     expect(daysBetween(TODAY, '2026-12-31')).toBe(88)
     expect(addDays(TODAY, -1)).toBe('2026-10-03')
+  })
+
+  it('soma meses respeitando o fim do mês', () => {
+    expect(addMonths('2026-01-15', 1)).toBe('2026-02-15')
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28')
+    expect(addMonths('2026-11-10', 3)).toBe('2027-02-10')
+  })
+
+  it('escreve o tempo em anos, meses e dias', () => {
+    expect(formatCalendarSpan('2026-09-14', '2026-12-19')).toBe('3 meses e 5 dias')
+    expect(formatCalendarSpan('2026-12-19', '2026-09-14')).toBe('3 meses e 5 dias')
+    expect(formatCalendarSpan('2026-04-06', '2026-12-19')).toBe('8 meses e 13 dias')
+    expect(formatCalendarSpan('2026-01-15', '2026-02-15')).toBe('1 mês')
+    expect(formatCalendarSpan('2025-01-10', '2026-03-15')).toBe('1 ano, 2 meses e 5 dias')
+    expect(formatCalendarSpan('2025-03-15', '2026-03-15')).toBe('1 ano')
+    expect(formatCalendarSpan(TODAY, '2026-10-05')).toBe('1 dia')
+    expect(formatCalendarSpan(TODAY, '2026-10-24')).toBe('20 dias')
+    expect(formatCalendarSpan(TODAY, TODAY)).toBe('0 dias')
+    expect(calendarDiff('2026-01-31', '2026-03-01')).toEqual({ years: 0, months: 1, days: 1 })
+  })
+
+  it('tempo até o vencimento a partir dos dias restantes', () => {
+    // venceu em 14/09; hoje é 19/12 (96 dias depois)
+    expect(formatExpirationSpan('2026-09-14', -96)).toBe('3 meses e 5 dias')
+    // vence em 20/01; hoje é 19/12 (32 dias antes)
+    expect(formatExpirationSpan('2027-01-20', 32)).toBe('1 mês e 1 dia')
   })
 })
 
@@ -282,7 +308,7 @@ describe('indicadores', () => {
       'a vencida há 3 dias',
       'b vence em 5 dias',
       'a vence em 20 dias',
-      'b vence em 45 dias',
+      'b vence em 1 mês e 14 dias',
     ])
     expect(list.map((i) => i.tone)).toEqual(['danger', 'orange', 'yellow', 'yellow'])
   })
