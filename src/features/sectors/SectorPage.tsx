@@ -46,6 +46,7 @@ export function SectorPage() {
       catalog={catalog}
       selectedCompanyId={params.get('empresa')}
       onSelectCompany={(id) => setParams({ empresa: id }, { replace: true })}
+      onCloseCompany={() => setParams({}, { replace: true })}
     />
   )
 }

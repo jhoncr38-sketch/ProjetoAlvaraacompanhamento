@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSession } from '@/app/session'
 import { CompanyStatusBadge } from '@/components/ui/Badge'
@@ -32,11 +33,14 @@ export function CompanyPanel({
   overview,
   catalog,
   highlightLicenseId,
+  onClose,
   className,
 }: {
   overview: CompanyOverview
   catalog: CatalogSnapshot
   highlightLicenseId?: string | null
+  /** Mostra um X para fechar o painel (usado ao lado da tabela do setor). */
+  onClose?: () => void
   className?: string
 }) {
   const { can } = useSession()
@@ -116,7 +120,20 @@ export function CompanyPanel({
           </dl>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
-          <CompanyStatusBadge status={company.status} />
+          <div className="flex items-center gap-1.5">
+            <CompanyStatusBadge status={company.status} />
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="-mr-1 rounded-lg p-1 text-muted hover:bg-[#eef3f9] hover:text-ink"
+                aria-label="Fechar empresa"
+                title="Fechar empresa"
+              >
+                <X className="size-5" />
+              </button>
+            )}
+          </div>
           {company.photoUrl && (
             <img
               src={company.photoUrl}

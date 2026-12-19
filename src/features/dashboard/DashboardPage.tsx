@@ -56,12 +56,10 @@ export function DashboardPage() {
             catalog={catalog}
             selectedCompanyId={params.get('empresa')}
             onSelectCompany={(id) => setParams({ setor: sector.slug, empresa: id }, { replace: true })}
+            onCloseCompany={() => setParams({ setor: sector.slug }, { replace: true })}
           />
         ) : (
-          <div className="flex flex-wrap gap-[10px]">
-            <Skeleton className="h-[568px] min-w-0 flex-[1.33_1_680px] rounded-xl" />
-            <Skeleton className="h-[568px] min-w-0 flex-[1_1_512px] rounded-xl" />
-          </div>
+          <Skeleton className="h-[320px] rounded-xl" />
         )}
       </div>
     </div>

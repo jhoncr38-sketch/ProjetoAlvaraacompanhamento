@@ -1,7 +1,4 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Building } from 'lucide-react'
-import { Card } from '@/components/ui/Card'
-import { EmptyState } from '@/components/ui/States'
 import type { CatalogSnapshot } from '@/data/types'
 import type { CompanyOverview } from '@/domain/monitoring'
 import type { Sector } from '@/domain/types'
@@ -10,7 +7,8 @@ import { CompanyPanel } from '../companies/CompanyPanel'
 import { SectorCompaniesPanel } from './SectorCompaniesPanel'
 
 /**
- * Tabela do setor + painel da empresa. Lado a lado quando cabem; abaixo de ~1200px
+ * Tabela do setor + painel da empresa. O painel só aparece quando uma empresa é escolhida
+ * (até lá a tabela ocupa a largura toda). Lado a lado quando cabem; abaixo de ~1200px
  * de conteúdo o painel da empresa desce para baixo da tabela (flex-wrap).
  */
 export function MonitorWorkspace({
@@ -19,6 +17,7 @@ export function MonitorWorkspace({
   catalog,
   selectedCompanyId,
   onSelectCompany,
+  onCloseCompany,
   highlightLicenseId,
   className,
 }: {
@@ -27,6 +26,7 @@ export function MonitorWorkspace({
   catalog: CatalogSnapshot
   selectedCompanyId: string | null
   onSelectCompany: (companyId: string) => void
+  onCloseCompany: () => void
   highlightLicenseId?: string | null
   className?: string
 }) {
@@ -41,7 +41,7 @@ export function MonitorWorkspace({
         .sort((a, b) => a.company.createdAt.localeCompare(b.company.createdAt)),
     [overviews, sector.id],
   )
-  const selected = inSector.find((o) => o.company.id === selectedCompanyId) ?? inSector[0]
+  const selected = inSector.find((o) => o.company.id === selectedCompanyId)
 
   useEffect(() => {
     if (lastSelection.current === selectedCompanyId) return
@@ -64,15 +64,11 @@ export function MonitorWorkspace({
           className="flex-1"
         />
       </div>
-      <div ref={companyRef} className="min-w-0 flex-[1_1_512px] scroll-mt-4">
-        {selected ? (
-          <CompanyPanel overview={selected} catalog={catalog} highlightLicenseId={highlightLicenseId} className="h-full" />
-        ) : (
-          <Card className="h-full">
-            <EmptyState icon={Building} title="Nenhuma empresa selecionada" description="Cadastre ou selecione uma empresa para ver o perfil." />
-          </Card>
-        )}
-      </div>
+      {selected && (
+        <div ref={companyRef} className="min-w-0 flex-[1_1_512px] scroll-mt-4">
+          <CompanyPanel overview={selected} catalog={catalog} highlightLicenseId={highlightLicenseId} onClose={onCloseCompany} className="h-full" />
+        </div>
+      )}
     </div>
   )
 }
