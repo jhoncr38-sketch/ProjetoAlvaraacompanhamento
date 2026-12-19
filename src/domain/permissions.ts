@@ -7,6 +7,7 @@ export type Permission =
   | 'license:write'
   | 'consultation:create'
   | 'document:write'
+  | 'fee:write'
   | 'alert:manage'
   | 'settings:manage'
   | 'users:manage'
@@ -20,14 +21,15 @@ const MATRIX: Record<UserRole, readonly Permission[]> = {
     'license:write',
     'consultation:create',
     'document:write',
+    'fee:write',
     'alert:manage',
     'settings:manage',
     'users:manage',
     'audit:view',
     'simulation:save',
   ],
-  contador: ['company:write', 'license:write', 'consultation:create', 'document:write', 'alert:manage', 'audit:view', 'simulation:save'],
-  colaborador: ['company:write', 'license:write', 'consultation:create', 'document:write', 'alert:manage', 'simulation:save'],
+  contador: ['company:write', 'license:write', 'consultation:create', 'document:write', 'fee:write', 'alert:manage', 'audit:view', 'simulation:save'],
+  colaborador: ['company:write', 'license:write', 'consultation:create', 'document:write', 'fee:write', 'alert:manage', 'simulation:save'],
   consulta: [],
 }
 

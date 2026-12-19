@@ -15,6 +15,7 @@ import { useConsultationContext } from '@/hooks/useConsultationContext'
 import { cn } from '@/lib/cn'
 import { consultViaProviders } from '@/services/consultation-service'
 import { ConsultAllModal } from '../licenses/ConsultAllModal'
+import { FeesPanel } from '../fees/FeesPanel'
 import { RegisterConsultationModal } from '../licenses/RegisterConsultationModal'
 import { DocumentsTab } from './tabs/DocumentsTab'
 import { EditTab } from './tabs/EditTab'
@@ -22,7 +23,7 @@ import { HistoryTab } from './tabs/HistoryTab'
 import { NotesTab } from './tabs/NotesTab'
 import { SummaryTab } from './tabs/SummaryTab'
 
-export type CompanyTab = 'resumo' | 'documentos' | 'historico' | 'observacoes' | 'editar'
+export type CompanyTab = 'resumo' | 'documentos' | 'taxas' | 'historico' | 'observacoes' | 'editar'
 
 function addressLine(o: CompanyOverview) {
   const a = o.company.address
@@ -61,6 +62,7 @@ export function CompanyPanel({
     () => [
       { id: 'resumo', label: 'Resumo' },
       { id: 'documentos', label: 'Documentos' },
+      { id: 'taxas', label: 'Taxas' },
       { id: 'historico', label: 'Histórico' },
       { id: 'observacoes', label: 'Observações' },
       ...(can('company:write') ? [{ id: 'editar' as const, label: 'Editar' }] : []),
@@ -158,6 +160,7 @@ export function CompanyPanel({
           />
         )}
         {tab === 'documentos' && <DocumentsTab overview={overview} />}
+        {tab === 'taxas' && <FeesPanel company={overview} />}
         {tab === 'historico' && <HistoryTab overview={overview} catalog={catalog} onRegister={can('consultation:create') ? () => openRegister(null) : undefined} />}
         {tab === 'observacoes' && <NotesTab overview={overview} />}
         {tab === 'editar' && <EditTab overview={overview} catalog={catalog} />}

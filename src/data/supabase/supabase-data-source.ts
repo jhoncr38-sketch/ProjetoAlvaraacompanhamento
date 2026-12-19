@@ -3,7 +3,7 @@ import type { AlertDraft } from '@/domain/alert-rules'
 import { normalizeCnae } from '@/domain/format'
 import type { UserProfile } from '@/domain/types'
 import { AppError } from '../errors'
-import type { CompanyInput, DataSource, DocumentInput } from '../types'
+import type { CompanyInput, DataSource, DocumentInput, FeeInput } from '../types'
 import { createSupabaseBrowserClient } from './client'
 import { run, runOne, selectAll } from './helpers'
 import {
@@ -22,6 +22,7 @@ import {
   toCompany,
   toConsultation,
   toDocument,
+  toFee,
   toLicense,
   toLicenseType,
   toNotificationLog,
@@ -37,6 +38,7 @@ import { createSupabaseSimulationRepository } from './supabase-simulation-reposi
 export { mapError } from './helpers'
 
 const BUCKET = 'license-documents'
+const FEE_BUCKET = 'fee-documents'
 
 function safeFileName(name: string) {
   return name
@@ -91,6 +93,35 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
     const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false })
     if (error) throw new AppError('UNKNOWN', `Falha ao enviar o arquivo: ${error.message}`, error)
     return path
+  }
+
+  async function uploadFeeFile(companyId: string, file: File) {
+    const path = `${companyId}/${crypto.randomUUID()}-${safeFileName(file.name)}`
+    const { error } = await sb.storage.from(FEE_BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false })
+    if (error) throw new AppError('UNKNOWN', `Falha ao enviar a guia: ${error.message}`, error)
+    return path
+  }
+
+  async function feeRow(input: FeeInput, file: File | null): Promise<Row> {
+    const row: Row = {
+      company_id: input.companyId,
+      company_license_id: input.companyLicenseId,
+      description: input.description.trim(),
+      amount: input.amount,
+      due_date: input.dueDate,
+      status: input.status,
+      sent_at: input.sentAt,
+      paid_at: input.paidAt,
+      notes: input.notes,
+    }
+    if (file) {
+      // Guia nova: o arquivo anterior fica preservado no armazenamento (sem exclusão de arquivos).
+      row.storage_path = await uploadFeeFile(input.companyId, file)
+      row.file_name = file.name
+      row.mime_type = file.type || null
+      row.size_bytes = file.size
+    }
+    return row
   }
 
   function documentRow(input: DocumentInput, file: File | null, path: string | null): Row {
@@ -389,6 +420,36 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
         if (!document.storagePath) return null
         const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(document.storagePath, 300)
         if (error) throw new AppError('NOT_FOUND', 'Arquivo não encontrado no armazenamento.', error)
+        return data.signedUrl
+      },
+    },
+
+    fees: {
+      async list(filter = {}) {
+        const make = () => {
+          let q = sb.from('company_fees').select('*').order('due_date')
+          if (filter.companyId) q = q.eq('company_id', filter.companyId)
+          return q
+        }
+        return (await selectAll(make)).map(toFee)
+      },
+      async create(input, file) {
+        const row = await runOne(sb.from('company_fees').insert(await feeRow(input, file)).select('*').single())
+        return toFee(row)
+      },
+      async update(id, input, file) {
+        const rows = await run(sb.from('company_fees').update(await feeRow(input, file)).eq('id', id).select('*'))
+        if (!rows?.length) throw new AppError('FORBIDDEN', 'Seu perfil de acesso não permite alterar taxas.')
+        return toFee(rows[0]!)
+      },
+      async remove(id) {
+        const rows = await run(sb.from('company_fees').delete().eq('id', id).select('id'))
+        if (!rows?.length) throw new AppError('FORBIDDEN', 'Seu perfil de acesso não permite excluir taxas.')
+      },
+      async getFileUrl(fee) {
+        if (!fee.storagePath) return null
+        const { data, error } = await sb.storage.from(FEE_BUCKET).createSignedUrl(fee.storagePath, 300)
+        if (error) throw new AppError('NOT_FOUND', 'Guia não encontrada no armazenamento.', error)
         return data.signedUrl
       },
     },

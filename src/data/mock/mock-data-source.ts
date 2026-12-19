@@ -1,6 +1,7 @@
 import { deserializeDb, serializeDb } from './compact-storage'
 import type { AlertDraft } from '@/domain/alert-rules'
 import { todayISO } from '@/domain/dates'
+import { feeDatesError } from '@/domain/fees'
 import { formatCnae, normalizeCnae } from '@/domain/format'
 import { normalizeCnpj } from '@/domain/cnpj'
 import { can, type Permission } from '@/domain/permissions'
@@ -14,12 +15,13 @@ import type {
   ConsultationFilter,
   DataSource,
   DocumentInput,
+  FeeInput,
   SearchResult,
 } from '../types'
-import { createDemoDatabase } from './demo-seed'
+import { addMissingCatalog, createDemoDatabase } from './demo-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
 import { createMockSimulationRepository } from './mock-simulation-repository'
-import { MOCK_DB_VERSION, type MockDb, type StoredDocument } from './mock-db'
+import { MOCK_DB_VERSION, type MockDb, type StoredDocument, type StoredFee } from './mock-db'
 
 const STORAGE_KEY = 'alexandre-alvaras:demo-db'
 const MAX_DEMO_FILE_BYTES = 750 * 1024
@@ -88,6 +90,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         }
         // v5 → v6: Licença de Acessibilidade passa a aparecer na tabela dos setores (nada mais é alterado).
         if (parsed.version === 5) parsed = { ...showAccessibilityColumn(parsed), version: 6 }
+        // v6 → v7: setores e licenças novos do catálogo e a lista de taxas (começa vazia).
+        if (parsed.version === 6) parsed = { ...addMissingCatalog(parsed), fees: parsed.fees ?? [], version: 7 }
         if (parsed.version === MOCK_DB_VERSION) return parsed
       }
     } catch {
@@ -225,6 +229,28 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
 
   function stripDocument({ dataUrl: _dataUrl, ...doc }: StoredDocument) {
     return clone(doc)
+  }
+
+  function stripFee({ dataUrl: _dataUrl, ...fee }: StoredFee) {
+    return clone(fee)
+  }
+
+  function validateFee(input: FeeInput) {
+    findCompany(input.companyId)
+    if (!input.description.trim()) throw new AppError('VALIDATION', 'Informe a descrição da taxa.')
+    if (input.amount !== null && (!Number.isFinite(input.amount) || input.amount < 0)) throw new AppError('VALIDATION', 'Valor inválido.')
+    if (!input.dueDate) throw new AppError('VALIDATION', 'Informe o vencimento.')
+    const datesError = feeDatesError(input)
+    if (datesError) throw new AppError('VALIDATION', datesError)
+    if (input.companyLicenseId && !db.licenses.some((l) => l.id === input.companyLicenseId && l.companyId === input.companyId)) {
+      throw new AppError('VALIDATION', 'A licença escolhida não é desta empresa.')
+    }
+  }
+
+  async function feeFile(file: File | null) {
+    if (!file) return null
+    if (file.size > MAX_DEMO_FILE_BYTES) throw new AppError('VALIDATION', 'No modo demonstração, anexe arquivos de até 750 KB.')
+    return { fileName: file.name, mimeType: file.type || null, sizeBytes: file.size, dataUrl: await fileToDataUrl(file) }
   }
 
   function notify() {
@@ -428,6 +454,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         const hasHistory =
           db.consultations.some((c) => c.companyId === id) ||
           db.documents.some((d) => d.companyId === id) ||
+          db.fees.some((f) => f.companyId === id) ||
           db.alerts.some((a) => a.companyId === id) ||
           db.simulationRuns.some((r) => r.companyId === id)
         if (hasHistory) {
@@ -586,6 +613,64 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
       },
       async getFileUrl(document) {
         return db.documents.find((d) => d.id === document.id)?.dataUrl ?? null
+      },
+    },
+
+    fees: {
+      async list(filter = {}) {
+        await wait()
+        return db.fees.filter((f) => !filter.companyId || f.companyId === filter.companyId).map(stripFee)
+      },
+      async create(input, file) {
+        await wait()
+        authorize('fee:write')
+        validateFee(input)
+        const attached = await feeFile(file)
+        const now = nowISO()
+        const fee: StoredFee = {
+          id: uid(),
+          ...input,
+          description: input.description.trim(),
+          fileName: attached?.fileName ?? null,
+          mimeType: attached?.mimeType ?? null,
+          sizeBytes: attached?.sizeBytes ?? null,
+          storagePath: null,
+          createdAt: now,
+          updatedAt: now,
+          dataUrl: attached?.dataUrl ?? null,
+        }
+        db.fees.unshift(fee)
+        audit({ action: 'insert', tableName: 'company_fees', recordId: fee.id, companyId: fee.companyId, oldValues: null, newValues: { descricao: fee.description, valor: fee.amount, vencimento: fee.dueDate, situacao: fee.status } })
+        persist()
+        return stripFee(fee)
+      },
+      async update(id, input, file) {
+        await wait()
+        authorize('fee:write')
+        const fee = db.fees.find((f) => f.id === id)
+        if (!fee) throw new AppError('NOT_FOUND', 'Taxa não encontrada.')
+        validateFee(input)
+        const attached = await feeFile(file)
+        const before = stripFee(fee)
+        Object.assign(fee, input, { description: input.description.trim(), updatedAt: nowISO() }, attached ?? {})
+        const { oldValues, newValues } = diff(before, stripFee(fee))
+        delete oldValues.updatedAt
+        delete newValues.updatedAt
+        if (Object.keys(newValues).length) audit({ action: 'update', tableName: 'company_fees', recordId: id, companyId: fee.companyId, oldValues, newValues })
+        persist()
+        return stripFee(fee)
+      },
+      async remove(id) {
+        await wait()
+        authorize('fee:write')
+        const fee = db.fees.find((f) => f.id === id)
+        if (!fee) throw new AppError('NOT_FOUND', 'Taxa não encontrada.')
+        db.fees = db.fees.filter((f) => f.id !== id)
+        audit({ action: 'delete', tableName: 'company_fees', recordId: id, companyId: fee.companyId, oldValues: { descricao: fee.description, valor: fee.amount, vencimento: fee.dueDate, situacao: fee.status }, newValues: null })
+        persist()
+      },
+      async getFileUrl(fee) {
+        return db.fees.find((f) => f.id === fee.id)?.dataUrl ?? null
       },
     },
 

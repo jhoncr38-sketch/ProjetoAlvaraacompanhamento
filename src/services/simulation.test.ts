@@ -386,7 +386,40 @@ describe('atualização dos dados de demonstração', () => {
     expect(rules.classifications).toHaveLength(9)
     expect(rules.legislations.some((l) => l.title.includes('EXEMPLO FICTÍCIO'))).toBe(true)
     expect(rules.annexes.length).toBeGreaterThan(0)
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(6)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(7)
+  })
+
+  it('versão 6: ganha os setores novos e a lista de taxas, sem mexer nas empresas nem no catálogo existente', async () => {
+    const legacy = createDemoDatabase(TODAY) as unknown as Record<string, unknown>
+    const novos = ['construcao-civil', 'comercio', 'transporte', 'telecomunicacoes']
+    const removedSectorIds = (legacy.sectors as { id: string; slug: string }[]).filter((s) => novos.includes(s.slug)).map((s) => s.id)
+    legacy.sectors = (legacy.sectors as { slug: string }[]).filter((s) => !novos.includes(s.slug))
+    legacy.licenseTypes = (legacy.licenseTypes as { code: string }[]).filter((t) => !['crea', 'antt', 'anatel'].includes(t.code))
+    legacy.sectorLicenseRules = (legacy.sectorLicenseRules as { sectorId: string }[]).filter((r) => !removedSectorIds.includes(r.sectorId))
+    const keptTypes = (legacy.licenseTypes as { id: string }[]).map((t) => t.id)
+    legacy.cnaeSectorRules = (legacy.cnaeSectorRules as { sectorId: string }[]).filter((r) => !removedSectorIds.includes(r.sectorId))
+    legacy.cnaeLicenseRules = (legacy.cnaeLicenseRules as { licenseTypeId: string }[]).filter((r) => keptTypes.includes(r.licenseTypeId))
+    const keptCnaes = new Set((legacy.cnaeSectorRules as { cnaeId: string }[]).map((r) => r.cnaeId))
+    legacy.cnaes = (legacy.cnaes as { id: string }[]).filter((c) => keptCnaes.has(c.id))
+    delete legacy.fees
+    legacy.version = 6
+    ;(legacy.companies as { legalName: string }[])[0]!.legalName = 'Empresa Alterada Pelo Usuário'
+    const padaria = (legacy.sectors as { id: string; slug: string }[]).find((s) => s.slug === 'restaurante-padaria')!
+    const store = new Map<string, string>([['alexandre-alvaras:demo-db', JSON.stringify(legacy)]])
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as unknown as Storage
+
+    const upgraded = createMockDataSource({ latencyMs: 0, storage, today: () => TODAY })
+    expect((await upgraded.companies.list())[0]?.legalName).toBe('Empresa Alterada Pelo Usuário')
+    const cat = await upgraded.catalog.getCatalog()
+    expect(novos.every((slug) => cat.sectors.some((s) => s.slug === slug))).toBe(true)
+    expect(cat.sectors.find((s) => s.slug === 'restaurante-padaria')?.id).toBe(padaria.id)
+    expect(['crea', 'antt', 'anatel'].every((code) => cat.licenseTypes.some((t) => t.code === code))).toBe(true)
+    const transporte = cat.sectors.find((s) => s.slug === 'transporte')!
+    const antt = cat.licenseTypes.find((t) => t.code === 'antt')!
+    expect(cat.sectorLicenseRules.some((r) => r.sectorId === transporte.id && r.licenseTypeId === antt.id)).toBe(true)
+    expect(cat.cnaes.some((c) => c.code === '4930202')).toBe(true)
+    expect(await upgraded.fees.list()).toEqual([])
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(7)
   })
 
   it('versão 5: só liga a coluna da Acessibilidade e preserva as importações já aprovadas', async () => {

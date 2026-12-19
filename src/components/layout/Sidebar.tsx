@@ -7,6 +7,7 @@ import {
   FileChartColumn,
   Grid3x3,
   House,
+  Receipt,
   SearchCheck,
   Settings,
   X,
@@ -94,6 +95,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </div>
 
+      {link('/taxas', 'Taxas', <Receipt className="size-5" strokeWidth={2.2} />)}
       {link('/simulacao', 'Simulação', <SearchCheck className="size-5" strokeWidth={2.4} />)}
       {link('/historico', 'Histórico de Consultas', <Clock className="size-5" strokeWidth={2.4} />)}
       {link('/alertas', 'Alertas', <Bell className="size-5 fill-white" strokeWidth={1.8} />)}

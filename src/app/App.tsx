@@ -19,6 +19,7 @@ import { SessionProvider, useSession } from './session'
 const CompaniesPage = lazy(() => import('@/features/companies/CompaniesPage').then((m) => ({ default: m.CompaniesPage })))
 const NewCompanyPage = lazy(() => import('@/features/companies/NewCompanyPage').then((m) => ({ default: m.NewCompanyPage })))
 const CompanyPage = lazy(() => import('@/features/companies/CompanyPage').then((m) => ({ default: m.CompanyPage })))
+const FeesPage = lazy(() => import('@/features/fees/FeesPage').then((m) => ({ default: m.FeesPage })))
 const HistoryPage = lazy(() => import('@/features/consultations/HistoryPage').then((m) => ({ default: m.HistoryPage })))
 const AlertsPage = lazy(() => import('@/features/alerts/AlertsPage').then((m) => ({ default: m.AlertsPage })))
 const ReportsPage = lazy(() => import('@/features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })))
@@ -53,6 +54,7 @@ const router = createBrowserRouter([
       { path: 'empresas', element: <CompaniesPage /> },
       { path: 'empresas/nova', element: <NewCompanyPage /> },
       { path: 'empresas/:id', element: <CompanyPage /> },
+      { path: 'taxas', element: <FeesPage /> },
       { path: 'simulacao', element: <SimulationPage /> },
       { path: 'simulacao/historico', element: <SimulationHistoryPage /> },
       { path: 'simulacao/:id', element: <SimulationRunPage /> },

@@ -225,6 +225,31 @@ export interface LicenseChange {
   detectedAt: ISODateTime
 }
 
+/** Situação gravada de uma taxa. "Vencida" não é gravada: é calculada pelo vencimento (ver domain/fees). */
+export type FeeStatus = 'a_enviar' | 'enviada' | 'paga'
+
+/** Taxa (guia) da empresa: controle de envio ao cliente e de pagamento. */
+export interface CompanyFee {
+  id: UUID
+  companyId: UUID
+  /** Licença a que a taxa se refere (opcional). */
+  companyLicenseId: UUID | null
+  description: string
+  /** Valor em reais; `null` quando ainda não se sabe. */
+  amount: number | null
+  dueDate: ISODate
+  status: FeeStatus
+  sentAt: ISODate | null
+  paidAt: ISODate | null
+  notes: string | null
+  fileName: string | null
+  mimeType: string | null
+  sizeBytes: number | null
+  storagePath: string | null
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
+}
+
 export interface LicenseDocument {
   id: UUID
   companyLicenseId: UUID

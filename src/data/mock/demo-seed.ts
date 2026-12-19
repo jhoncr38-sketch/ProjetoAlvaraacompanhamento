@@ -23,7 +23,7 @@ import {
   SECTOR_SEEDS,
 } from '../catalog-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
-import { MOCK_DB_VERSION, type MockDb, type StoredDocument } from './mock-db'
+import { MOCK_DB_VERSION, type MockDb, type StoredDocument, type StoredFee } from './mock-db'
 
 /**
  * Dados FICTÍCIOS de demonstração (nenhum cliente real). Datas relativas ao dia em que o seed é gerado,
@@ -198,6 +198,50 @@ function slugify(s: string) {
 function at(today: ISODate, dayOffset: number, hour: number, minute: number): string {
   const [y, m, d] = addDays(today, dayOffset).split('-').map(Number)
   return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, hour, minute).toISOString()
+}
+
+/**
+ * Acrescenta ao banco salvo o que entrou no catálogo depois dele (setores, fontes, tipos de licença,
+ * perfis por setor e CNAEs), comparando por slug/código. Nada que já existe é alterado ou removido.
+ */
+export function addMissingCatalog(db: MockDb): MockDb {
+  const sectors = [...db.sectors]
+  for (const s of SECTOR_SEEDS) if (!sectors.some((x) => x.slug === s.slug)) sectors.push({ ...s, id: uid(), active: true })
+  const providers = [...db.providers]
+  for (const p of PROVIDER_SEEDS) if (!providers.some((x) => x.code === p.code)) providers.push({ ...p, id: uid(), notes: null })
+  const licenseTypes = [...db.licenseTypes]
+  for (const t of LICENSE_TYPE_SEEDS) if (!licenseTypes.some((x) => x.code === t.code)) licenseTypes.push({ ...t, id: uid(), active: true })
+  const sectorBySlug = new Map(sectors.map((s) => [s.slug, s]))
+  const typeByCode = new Map(licenseTypes.map((t) => [t.code, t]))
+
+  const sectorLicenseRules = [...db.sectorLicenseRules]
+  SECTOR_RULE_SEEDS.forEach((r, i) => {
+    const sectorId = sectorBySlug.get(r.sector)?.id
+    const licenseTypeId = typeByCode.get(r.license)?.id
+    if (!sectorId || !licenseTypeId) return
+    if (sectorLicenseRules.some((x) => x.sectorId === sectorId && x.licenseTypeId === licenseTypeId)) return
+    sectorLicenseRules.push({ id: uid(), sectorId, licenseTypeId, defaultApplicability: r.applicability, showInTable: r.showInTable, sortOrder: i, notes: r.notes ?? null })
+  })
+
+  const cnaes = [...db.cnaes]
+  const cnaeSectorRules = [...db.cnaeSectorRules]
+  for (const c of CNAE_SEEDS) {
+    if (cnaes.some((x) => x.code === c.code)) continue
+    const sectorId = sectorBySlug.get(c.sector)?.id
+    const cnae = { id: uid(), code: c.code, description: c.description }
+    cnaes.push(cnae)
+    if (sectorId) cnaeSectorRules.push({ id: uid(), cnaeId: cnae.id, sectorId, priority: 1 })
+  }
+  const cnaeByCode = new Map(cnaes.map((c) => [c.code, c]))
+  const cnaeLicenseRules = [...db.cnaeLicenseRules]
+  for (const r of CNAE_LICENSE_RULE_SEEDS) {
+    const cnaeId = cnaeByCode.get(r.cnae)?.id
+    const licenseTypeId = typeByCode.get(r.license)?.id
+    if (!cnaeId || !licenseTypeId) continue
+    if (cnaeLicenseRules.some((x) => x.cnaeId === cnaeId && x.licenseTypeId === licenseTypeId)) continue
+    cnaeLicenseRules.push({ id: uid(), cnaeId, licenseTypeId, applicability: r.applicability, notes: r.notes })
+  }
+  return { ...db, sectors, providers, licenseTypes, sectorLicenseRules, cnaes, cnaeSectorRules, cnaeLicenseRules }
 }
 
 export function createDemoDatabase(today: ISODate): MockDb {
@@ -468,6 +512,35 @@ export function createDemoDatabase(today: ISODate): MockDb {
     }
   })
 
+  // Taxas de exemplo: uma de cada situação (vencida sem envio, vencida enviada, a enviar, enviada e paga).
+  const fee = (company: Company, code: string | null, description: string, amount: number | null, due: number, extra: Partial<StoredFee> = {}): StoredFee => ({
+    id: uid(),
+    companyId: company.id,
+    companyLicenseId: code ? licenseOf(company, code).id : null,
+    description,
+    amount,
+    dueDate: addDays(today, due),
+    status: 'a_enviar',
+    sentAt: null,
+    paidAt: null,
+    notes: null,
+    fileName: null,
+    mimeType: null,
+    sizeBytes: null,
+    storagePath: null,
+    createdAt: at(today, -30, 9, 0),
+    updatedAt: at(today, -30, 9, 0),
+    dataUrl: null,
+    ...extra,
+  })
+  const fees: StoredFee[] = [
+    fee(abc, 'alvara', 'Taxa de renovação do Alvará', 412.35, -6),
+    fee(abc, 'bombeiros', 'Taxa de vistoria dos Bombeiros', 186.9, -2, { status: 'enviada', sentAt: addDays(today, -12) }),
+    fee(padaria, 'vigilancia', 'Taxa da Vigilância Sanitária', 254, 9),
+    fee(padaria, null, 'TFF ' + today.slice(0, 4), 98.5, 18, { status: 'enviada', sentAt: addDays(today, -3) }),
+    fee(padaria, 'alvara', 'Taxa do Alvará', 380, -25, { status: 'paga', sentAt: addDays(today, -40), paidAt: addDays(today, -28) }),
+  ]
+
   const audit: AuditLog[] = [
     {
       id: uid(),
@@ -515,6 +588,7 @@ export function createDemoDatabase(today: ISODate): MockDb {
     consultations,
     changes: [abcChange],
     documents,
+    fees,
     alerts,
     notificationLogs: [],
     audit,

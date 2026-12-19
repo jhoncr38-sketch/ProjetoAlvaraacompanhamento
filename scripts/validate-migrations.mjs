@@ -237,6 +237,42 @@ await expectOk('equipe não consegue editar consulta antiga (RLS)', async () => 
 })
 await expectError('nem o dono do banco altera o histórico (trigger)', () => db.exec(`delete from public.license_consultations where id = '${C1}'`), /Histórico imutável/)
 
+console.log('\nTaxas')
+const FEE = '30000000-0000-4000-8000-000000000001'
+await expectOk('equipe cadastra taxa ligada a uma licença e marca como enviada e paga (com auditoria)', async () => {
+  await as(COLAB, () =>
+    db.query(
+      "insert into public.company_fees (id, company_id, company_license_id, description, amount, due_date) values ($1, $2, $3, 'Taxa dos Bombeiros', 186.90, '2027-01-10')",
+      [FEE, companyId, license],
+    ),
+  )
+  await as(COLAB, () => db.exec(`update public.company_fees set status = 'enviada', sent_at = '2026-12-19' where id = '${FEE}'`))
+  await as(COLAB, () => db.exec(`update public.company_fees set status = 'paga', paid_at = '2026-12-20' where id = '${FEE}'`))
+  const f = await one('select status, amount::text, created_by from public.company_fees where id = $1', [FEE])
+  assert(f.status === 'paga' && f.amount === '186.90' && f.created_by === COLAB, JSON.stringify(f))
+  assert((await count("select count(*) from public.audit_logs where table_name = 'company_fees' and record_id = $1", [FEE])) === 3, 'auditoria')
+})
+await expectError('taxa "enviada" exige a data de envio', () =>
+  as(COLAB, () => db.exec(`insert into public.company_fees (company_id, description, due_date, status) values ('${companyId}', 'X', '2027-01-10', 'enviada')`)),
+  /check/,
+)
+await expectError('licença de outra empresa é recusada', async () => {
+  const other = await as(COLAB, () => one("insert into public.companies (legal_name, cnpj, sector_id, city, state) values ('Outra Empresa', '00000000000191', (select id from public.sectors limit 1), 'Teresina', 'PI') returning id"))
+  await as(COLAB, () => db.query("insert into public.company_fees (company_id, company_license_id, description, due_date) values ($1, $2, 'X', '2027-01-10')", [other.id, license]))
+}, /não é desta empresa/)
+await expectError('perfil Consulta não cadastra taxa', () =>
+  as(READER, () => db.exec(`insert into public.company_fees (company_id, description, due_date) values ('${companyId}', 'X', '2027-01-10')`)),
+  /row-level security/,
+)
+await expectOk('perfil Consulta lê as taxas', async () => {
+  assert((await as(READER, () => count('select count(*) from public.company_fees'))) >= 1, 'não leu')
+})
+await expectOk('perfil Consulta não exclui taxa (nada acontece)', async () => {
+  await as(READER, () => db.exec(`delete from public.company_fees where id = '${FEE}'`))
+  assert((await count('select count(*) from public.company_fees where id = $1', [FEE])) === 1, 'excluiu')
+})
+await expectError('empresa com taxa não pode ser excluída', () => db.exec(`delete from public.companies where id = '${companyId}'`), /foreign key|violates/)
+
 console.log('\nAlertas, auditoria e busca')
 await expectOk('alerta com mesma dedupe_key não duplica enquanto aberto', async () => {
   const a = JSON.stringify([{ company_id: companyId, company_license_id: license, category: 'licenca_vencida', priority: 'critica', title: 'x', message: 'y', dedupe_key: `vencida:${license}` }])

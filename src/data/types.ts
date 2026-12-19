@@ -26,9 +26,11 @@ import type {
   CnaeLicenseRule,
   CnaeSectorRule,
   Company,
+  CompanyFee,
   CompanyLicense,
   CompanyStatus,
   ConsultationType,
+  FeeStatus,
   FieldChange,
   IntegrationProvider,
   IntegrationStatus,
@@ -196,6 +198,27 @@ export interface DocumentRepository {
   getFileUrl(document: LicenseDocument): Promise<string | null>
 }
 
+export interface FeeInput {
+  companyId: string
+  companyLicenseId: string | null
+  description: string
+  amount: number | null
+  dueDate: string
+  status: FeeStatus
+  sentAt: string | null
+  paidAt: string | null
+  notes: string | null
+}
+
+/** Taxas das empresas. A guia (arquivo) é opcional; ao trocar, a anterior fica preservada no armazenamento. */
+export interface FeeRepository {
+  list(filter?: { companyId?: string }): Promise<CompanyFee[]>
+  create(input: FeeInput, file: File | null): Promise<CompanyFee>
+  update(id: string, input: FeeInput, file: File | null): Promise<CompanyFee>
+  remove(id: string): Promise<void>
+  getFileUrl(fee: CompanyFee): Promise<string | null>
+}
+
 export interface AlertRepository {
   list(filter?: AlertFilter): Promise<Alert[]>
   /** Ignora rascunhos cuja `dedupeKey` já tenha alerta não resolvido. */
@@ -303,6 +326,7 @@ export interface DataSource {
   licenses: LicenseRepository
   consultations: ConsultationRepository
   documents: DocumentRepository
+  fees: FeeRepository
   alerts: AlertRepository
   notifications: NotificationLogRepository
   audit: AuditRepository

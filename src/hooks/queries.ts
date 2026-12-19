@@ -13,6 +13,7 @@ export const qk = {
   changes: (f: { companyId?: string; limit?: number } = {}) => ['changes', f] as const,
   alerts: (f: AlertFilter = {}) => ['alerts', f] as const,
   documents: (f: { companyId?: string; companyLicenseId?: string } = {}) => ['documents', f] as const,
+  fees: (f: { companyId?: string } = {}) => ['fees', f] as const,
   audit: (f: { companyId?: string; limit?: number } = {}) => ['audit', f] as const,
   users: ['users'] as const,
   notifications: ['notifications'] as const,
@@ -52,6 +53,11 @@ export function useAlerts(filter: AlertFilter = {}) {
 export function useDocuments(filter: { companyId?: string; companyLicenseId?: string } = {}) {
   const ds = useDataSource()
   return useQuery({ queryKey: qk.documents(filter), queryFn: () => ds.documents.list(filter) })
+}
+
+export function useFees(filter: { companyId?: string } = {}) {
+  const ds = useDataSource()
+  return useQuery({ queryKey: qk.fees(filter), queryFn: () => ds.fees.list(filter) })
 }
 
 export function useAuditLogs(filter: { companyId?: string; limit?: number } = {}, enabled = true) {
@@ -129,6 +135,7 @@ export function useInvalidate() {
       licenses: () => Promise.all(['licenses', 'audit'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
       alerts: () => client.invalidateQueries({ queryKey: ['alerts'] }),
       documents: () => Promise.all(['documents', 'audit', 'search'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
+      fees: () => Promise.all(['fees', 'audit'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
       catalog: () => Promise.all(['catalog', 'audit'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
       all: () => client.invalidateQueries(),
     }),

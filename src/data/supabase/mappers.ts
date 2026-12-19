@@ -6,6 +6,7 @@ import type {
   CnaeLicenseRule,
   CnaeSectorRule,
   Company,
+  CompanyFee,
   CompanyLicense,
   IntegrationProvider,
   LicenseChange,
@@ -256,6 +257,25 @@ export const toDocument = (r: Row): LicenseDocument => ({
   uploadedBy: r.uploaded_by,
   uploadedByName: r.uploaded_by_name,
   archivedAt: r.archived_at,
+})
+
+export const toFee = (r: Row): CompanyFee => ({
+  id: r.id,
+  companyId: r.company_id,
+  companyLicenseId: r.company_license_id,
+  description: r.description,
+  amount: r.amount === null ? null : Number(r.amount),
+  dueDate: r.due_date,
+  status: r.status,
+  sentAt: r.sent_at,
+  paidAt: r.paid_at,
+  notes: r.notes,
+  fileName: r.file_name,
+  mimeType: r.mime_type,
+  sizeBytes: r.size_bytes === null ? null : Number(r.size_bytes),
+  storagePath: r.storage_path,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
 })
 
 export const ALERT_SELECT = '*, alert_notes(*)'

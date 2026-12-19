@@ -18,6 +18,7 @@ import type {
   CnaeLicenseRule,
   CnaeSectorRule,
   Company,
+  CompanyFee,
   CompanyLicense,
   IntegrationProvider,
   ISODate,
@@ -34,6 +35,11 @@ import type {
 
 export interface StoredDocument extends LicenseDocument {
   /** Conteúdo do arquivo (somente arquivos pequenos, modo demonstração). */
+  dataUrl: string | null
+}
+
+export interface StoredFee extends CompanyFee {
+  /** Guia anexada (somente arquivos pequenos, modo demonstração). */
   dataUrl: string | null
 }
 
@@ -55,6 +61,7 @@ export interface MockDb {
   consultations: LicenseConsultation[]
   changes: LicenseChange[]
   documents: StoredDocument[]
+  fees: StoredFee[]
   alerts: Alert[]
   notificationLogs: NotificationLog[]
   audit: AuditLog[]
@@ -71,5 +78,6 @@ export interface MockDb {
   simulationApplications: SimulationApplication[]
 }
 
-/** Incrementar quando o seed mudar: o navegador recria os dados de demonstração. */
-export const MOCK_DB_VERSION = 6
+/** Incrementar quando o seed mudar; o `load` do mock-data-source atualiza os dados salvos de versões anteriores. */
+// v7: setores novos (Construção Civil, Comércio, Transporte, Telecomunicações) e taxas das empresas.
+export const MOCK_DB_VERSION = 7
