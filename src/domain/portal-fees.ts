@@ -8,6 +8,7 @@ import type {
   PortalFeeJob,
   PortalImportResult,
   PortalJobStatus,
+  PortalRobot,
 } from './types'
 
 /**
@@ -30,6 +31,17 @@ export function normalizeTaxName(value: string | null | undefined): string {
 /** "TLFF 2026 · parcela 1": tributo com exercício e parcela. */
 export function portalFeeLabel(taxName: string, fiscalYear: number, installment: string): string {
   return `${taxName} ${fiscalYear} · parcela ${installment}`
+}
+
+/**
+ * Ligado = falou com o sistema há pouco. Enquanto está aberto, o robô pergunta pela fila a cada poucos segundos
+ * e informa cada etapa da busca; 2 minutos de folga cobrem uma etapa demorada do portal.
+ */
+export const ROBOT_OFFLINE_AFTER_MS = 2 * 60_000
+
+export function isRobotOnline(robot: Pick<PortalRobot, 'lastSeenAt'> | undefined | null, now: number = Date.now()): boolean {
+  if (!robot?.lastSeenAt) return false
+  return now - new Date(robot.lastSeenAt).getTime() < ROBOT_OFFLINE_AFTER_MS
 }
 
 export const ACTIVE_JOB_STATUSES: readonly PortalJobStatus[] = ['na_fila', 'em_andamento', 'intervencao']

@@ -1,4 +1,4 @@
-import { ClipboardCheck, Landmark, LoaderCircle, Paperclip, Pencil, Plus, Receipt } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, Landmark, LoaderCircle, Paperclip, Pencil, Plus, Receipt } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useDataSource } from '@/app/data-context'
@@ -16,9 +16,9 @@ import { daysBetween, formatExpirationSpan, todayISO } from '@/domain/dates'
 import { FEE_SITUATION_LABEL, FEE_SITUATIONS, countFeeSituations, feeSituation, formatMoney, sortFees, sumFees, type FeeSituation } from '@/domain/fees'
 import { formatDate } from '@/domain/format'
 import type { CompanyOverview } from '@/domain/monitoring'
-import { isJobActive } from '@/domain/portal-fees'
+import { isJobActive, isRobotOnline } from '@/domain/portal-fees'
 import type { CompanyFee, FeeStatus } from '@/domain/types'
-import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalJobs } from '@/hooks/queries'
+import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalJobs, usePortalRobots } from '@/hooks/queries'
 import { cn } from '@/lib/cn'
 import { FeeFormModal } from './FeeFormModal'
 import { FeeReviewModal } from './portal/FeeReviewModal'
@@ -106,6 +106,9 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
   const { data: reviews } = useFeeReviews(scope)
   const activeJob = portalJobs?.find((j) => isJobActive(j.status))
   const activeCount = portalJobs?.filter((j) => isJobActive(j.status)).length ?? 0
+  const queued = !!portalJobs?.some((j) => j.status === 'na_fila')
+  const { data: robots } = usePortalRobots(queued)
+  const robotOff = queued && !!robots && !isRobotOnline(robots.find((r) => r.active))
   const pendingReviews = reviews?.length ?? 0
 
   const byCompany = useMemo(() => new Map((overviews ?? []).map((o) => [o.company.id, o])), [overviews])
@@ -217,10 +220,17 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
       {company && <PortalAccessCard company={company.company} onSearch={() => setSearch({ batchId: null })} />}
 
       {activeJob && (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary-line bg-primary-soft px-3 py-2 text-[12.5px] text-ink">
-          <LoaderCircle className="size-4 animate-spin text-primary" aria-hidden />
+        <div
+          role="status"
+          className={cn(
+            'flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-[12.5px] text-ink',
+            robotOff ? 'border-[#f3d98a] bg-warn-soft' : 'border-primary-line bg-primary-soft',
+          )}
+        >
+          {robotOff ? <AlertTriangle className="size-4 text-warn-ink" aria-hidden /> : <LoaderCircle className="size-4 animate-spin text-primary" aria-hidden />}
           <span className="flex-1">
             {company ? 'Buscando as taxas desta empresa na Prefeitura…' : `Buscando na Prefeitura: ${activeCount} empresa(s) na fila ou em andamento.`}
+            {robotOff && <strong className="font-semibold"> O robô está desligado: abra acompanhar-robo no computador do escritório.</strong>}
           </span>
           <Button size="xs" variant="soft" onClick={() => setSearch({ batchId: activeJob.batchId })}>
             Acompanhar

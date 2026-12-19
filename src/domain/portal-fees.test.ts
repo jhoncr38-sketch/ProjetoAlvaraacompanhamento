@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MANUAL_FEE_FIELDS } from '@/data/mock/demo-portal'
-import { importSummary, normalizeRegistration, planPortalImport, portalFeeFields, portalFeeLabel, searchBlockReason } from './portal-fees'
+import { importSummary, isRobotOnline, normalizeRegistration, planPortalImport, portalFeeFields, portalFeeLabel, searchBlockReason } from './portal-fees'
 import type { CompanyFee, FeeReview, PortalFeeItem } from './types'
 
 // Cenário da gravação, com dados fictícios: exercício 2026 → licença de operação (parcela 3) e TLFF (parcela 1).
@@ -123,6 +123,14 @@ describe('textos da busca', () => {
     expect(searchBlockReason('senha_recusada')).toMatch(/recusou/)
     expect(searchBlockReason('pronta')).toBeNull()
     expect(searchBlockReason('intervencao')).toBeNull()
+  })
+
+  it('robô ligado = falou com o sistema nos últimos 2 minutos', () => {
+    const now = Date.parse('2026-12-19T20:20:00Z')
+    expect(isRobotOnline({ lastSeenAt: '2026-12-19T20:19:30Z' }, now)).toBe(true)
+    expect(isRobotOnline({ lastSeenAt: '2026-12-19T20:17:59Z' }, now)).toBe(false)
+    expect(isRobotOnline({ lastSeenAt: null }, now)).toBe(false) // ativado, mas nunca ligado
+    expect(isRobotOnline(undefined, now)).toBe(false) // nenhum robô ativado
   })
 
   it('inscrição municipal: tira a pontuação e preserva os zeros', () => {

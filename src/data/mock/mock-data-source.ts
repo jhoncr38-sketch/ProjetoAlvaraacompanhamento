@@ -821,7 +821,9 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     portal: {
       async listRobots() {
         await wait()
-        return clone(db.portalRobots)
+        // O robô simulado da demonstração está sempre ligado.
+        const now = new Date().toISOString()
+        return clone(db.portalRobots).map((r) => (r.active ? { ...r, lastSeenAt: now } : r))
       },
       async createRobotActivation() {
         await wait()

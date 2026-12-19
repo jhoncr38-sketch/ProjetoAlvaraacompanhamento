@@ -9,8 +9,8 @@ import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import { formatCnpj, normalizeCnpj } from '@/domain/cnpj'
 import { todayISO } from '@/domain/dates'
-import { PORTAL_ACCESS_LABEL, PORTAL_JOB_STATUS_LABEL, fiscalYearsLabel, importSummary, isJobActive, searchBlockReason } from '@/domain/portal-fees'
-import type { Company, PortalFeeJob, PortalJobStatus } from '@/domain/types'
+import { PORTAL_ACCESS_LABEL, PORTAL_JOB_STATUS_LABEL, fiscalYearsLabel, importSummary, isJobActive, isRobotOnline, searchBlockReason } from '@/domain/portal-fees'
+import type { Company, PortalFeeJob, PortalJobStatus, PortalRobot } from '@/domain/types'
 import { useInvalidate, usePortalAccess, usePortalJobs, usePortalRobots } from '@/hooks/queries'
 import { cn } from '@/lib/cn'
 
@@ -58,6 +58,26 @@ export function JobDetail({ job }: { job: PortalFeeJob }) {
   )
 }
 
+/** Busca parada na fila porque o robô do escritório está desligado (ou nem foi ativado). */
+export function RobotOfflineNotice({ robot }: { robot: PortalRobot | undefined }) {
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-xl border border-[#f3d98a] bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden />
+      {robot ? (
+        <span>
+          <strong className="font-semibold">O robô está desligado</strong>: a busca só começa quando ele ligar. No computador do escritório, abra a
+          pasta <strong className="font-semibold">robo-prefeitura</strong> e dê dois cliques em{' '}
+          <strong className="font-semibold">acompanhar-robo</strong> (ou iniciar-robo). Deixe a janela aberta.
+        </span>
+      ) : (
+        <span>
+          <strong className="font-semibold">Nenhum robô ativado</strong>: ative um em Configurações → Prefeitura (taxas).
+        </span>
+      )}
+    </p>
+  )
+}
+
 /**
  * "Buscar na Prefeitura": escolher empresas e exercícios e acompanhar o lote.
  * Quem acessa o portal é o robô do escritório; a janela pode ser fechada que a busca continua.
@@ -92,9 +112,11 @@ export function PortalSearchModal({
   const [busy, setBusy] = useState(false)
 
   const { data: access } = usePortalAccess()
-  const { data: robots } = usePortalRobots()
   const { data: allJobs } = usePortalJobs({}, open)
   const { data: jobs } = usePortalJobs({ batchId: batchId ?? undefined }, open && !!batchId)
+  const queued = !!jobs?.some((j) => j.status === 'na_fila')
+  // Com busca na fila, confere a cada 3 s se o robô ligou (o aviso some sozinho).
+  const { data: robots } = usePortalRobots(open && queued)
 
   useEffect(() => {
     if (!open) return
@@ -217,6 +239,7 @@ export function PortalSearchModal({
         }
       >
         <div className="flex flex-col gap-3">
+          {queued && robots && !isRobotOnline(robot) && <RobotOfflineNotice robot={robot} />}
           {!active && rows.length > 0 && (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Resumo da busca">
               {[
