@@ -84,6 +84,32 @@ if (failures) {
   process.exit(1)
 }
 
+// No Supabase, o que roda pela API passa pelo pg_safeupdate: DELETE/UPDATE sem WHERE é recusado ("DELETE requires
+// a WHERE clause"). O PGlite não tem essa extensão, então a versão final de cada função é conferida aqui.
+console.log('\nFunções sem DELETE/UPDATE sem WHERE (pg_safeupdate do Supabase)')
+{
+  const { rows: fns } = await db.query(`
+    select p.proname, p.prosrc from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    join pg_language l on l.oid = p.prolang
+    where n.nspname = 'public' and l.lanname in ('plpgsql', 'sql')`)
+  const offenders = []
+  for (const { proname, prosrc } of fns) {
+    const code = prosrc.replace(/--[^\n]*/g, ' ').replace(/'(?:[^']|'')*'/g, "''")
+    for (const chunk of code.split(';')) {
+      const m = chunk.match(/\b(delete\s+from\s+[\w."]+|update\s+[\w."]+\s+set)\b/i)
+      if (m && !/\bwhere\b/i.test(chunk.slice(m.index))) offenders.push(`${proname}: ${m[0].replace(/\s+/g, ' ')}`)
+    }
+  }
+  if (offenders.length) {
+    for (const o of offenders) console.log(`  ✗ ${o} sem WHERE`)
+    failures += offenders.length
+    console.log(`\n${failures} falha(s): use um WHERE (ex.: "where true") nessas instruções.`)
+    process.exit(1)
+  }
+  console.log(`  ✓ ${fns.length} funções conferidas`)
+}
+
 const one = async (sql, params) => (await db.query(sql, params)).rows[0]
 const count = async (sql, params) => Number(Object.values(await one(sql, params))[0])
 
