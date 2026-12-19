@@ -1,4 +1,7 @@
-"""Textos e rótulos do Portal THE 4 num lugar só.
+"""Textos e rótulos do Portal THE 4 num lugar só (conferidos na calibragem de 19/12/2026).
+
+Títulos de tela ("SELECIONAR CADASTRO", "Dados Empresa", "VISUALIZAR DÉBITOS") valem com maiúsculas e minúsculas
+exatas, porque o menu lateral repete as mesmas palavras ("Selecionar cadastro").
 
 Se o portal mudar um rótulo, dá para ajustar sem mexer no código: crie config/seletores.json só com o que
 mudou (mesma estrutura). Ex.: {"login": {"acessar": ["Entrar"]}}
@@ -25,18 +28,16 @@ DEFAULTS: dict = {
         "titulo": ["SELECIONAR CADASTRO"],
         "coluna_tipo": ["Cadastro", "Tipo"],
         "coluna_documento": ["CPF/CNPJ", "CNPJ", "Documento"],
-        "coluna_inscricao": ["Inscrição", "Inscrição Municipal", "Inscricao"],
+        "coluna_inscricao": ["Insc. municipal", "Inscrição municipal", "Inscrição", "Insc"],
         "tipo_empresa": "Empresa",
         "botao": ["Selecionar"],
     },
-    "dados_empresa": {"titulo": ["Dados Empresa", "Dados da Empresa"], "inscricao": ["Inscrição Municipal", "Inscrição"]},
+    "dados_empresa": {"titulo": ["Dados Empresa", "Dados da Empresa"], "inscricao": ["Inscrição municipal", "Inscrição"]},
     "extrato": {
         "menu": ["Extrato/Guia", "Extrato / Guia"],
         "titulo": ["VISUALIZAR DÉBITOS", "Visualizar Débitos"],
-        "exercicio": ["Exercício"],
-        "pesquisar": ["Pesquisar"],
         "colunas_obrigatorias": ["TRIBUTO", "TOTAL"],
-        "vazio": ["nenhum registro", "não há débitos", "nenhum débito", "sem débitos", "não existem débitos", "nenhum resultado"],
+        "vazio": ["nenhum registro", "não há débitos", "nenhum débito", "sem débitos", "não existem débitos", "nenhum resultado", "no records found"],
         "proxima": ["Próxima", "Próximo", "Próxima página"],
     },
     "portal_fora": ["temporariamente indisponível", "serviço indisponível", "erro interno", "tente novamente mais tarde", "service unavailable"],

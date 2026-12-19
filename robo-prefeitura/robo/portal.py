@@ -94,11 +94,16 @@ def format_cnpj(cnpj: str) -> str:
     return f"{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:14]}" if len(c) == 14 else c
 
 
-def _pattern(texts: list[str]) -> re.Pattern:
-    return re.compile("|".join(re.escape(t) for t in texts), re.I)
+def _pattern(texts: list[str], ignore_case: bool = True) -> re.Pattern:
+    return re.compile("|".join(re.escape(t) for t in texts), re.I if ignore_case else 0)
 
+
+# Avisos de erro do portal (PrimeFaces/Bootstrap). Na tela de acesso, aparecem dentro de .messageheader.
+_ERROR_CSS = ".ui-messages-error, .ui-message-error, .ui-growl-message-error, .alert-danger, .messageheader .ui-messages"
 
 # Lê todas as tabelas da página: cabeçalhos e células (texto), inclusive colunas fora da área visível.
+# O portal usa tabelas PrimeFaces "roláveis": um pedaço só com os títulos (sem linhas), outro com os títulos
+# repetidos e as linhas. A linha "nenhum registro" vira uma linha vazia e marca a tabela como vazia.
 _READ_TABLES_JS = r"""
 () => {
   const text = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -112,31 +117,54 @@ _READ_TABLES_JS = r"""
       offset = 1;
     }
     if (!headers.length) {
-      const grid = t.closest('.ui-datatable, [role=grid]');
-      if (grid) headers = [...grid.querySelectorAll('thead th')].map(text);
+      const grid = t.closest('.ui-datatable');
+      const head = grid && grid.querySelector('thead');
+      if (head) headers = [...head.querySelectorAll('th')].map(text);
     }
-    const rows = bodyRows.map((tr) => [...tr.querySelectorAll(':scope > td')].map(text));
-    return { index, headers, rows, offset };
+    const isEmpty = (tr) => tr.classList.contains('ui-datatable-empty-message');
+    const empty = bodyRows.some(isEmpty);
+    const rows = bodyRows.map((tr) => (isEmpty(tr) ? [] : [...tr.querySelectorAll(':scope > td')].map(text)));
+    return { index, headers, rows, offset, empty };
   });
 }
 """
 
-# Texto do quadro que tem o título (ex.: "Dados Empresa"), subindo até um bloco que mostre CNPJ/CPF.
+# Texto do quadro que tem o título (ex.: "Dados Empresa"), subindo até um bloco que mostre um CNPJ/CPF.
+# Olha o texto próprio de cada elemento (o título pode vir junto de um ícone, como no portal real).
 _PANEL_TEXT_JS = r"""
 (titles) => {
-  const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
   const wanted = titles.map(norm);
-  const all = [...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 || el.childNodes.length === 1);
-  for (const el of all) {
-    const t = norm(el.textContent).trim();
-    if (!wanted.some((w) => t === w || t.startsWith(w))) continue;
+  const own = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');
+  const doc = /CNPJ|CPF|\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/;
+  for (const el of document.querySelectorAll('body *')) {
+    const t = norm(own(el));
+    if (!t || !wanted.some((w) => t === w || t.startsWith(w))) continue;
     let box = el;
     for (let i = 0; i < 8 && box; i++) {
-      if (/CNPJ|CPF/.test(norm(box.innerText))) return box.innerText;
+      if (doc.test(norm(box.innerText))) return box.innerText;
       box = box.parentElement;
     }
   }
   return '';
+}
+"""
+
+# "Processando..." de verdade na tela? O portal deixa o aviso na página depois de usado, só transparente
+# (SweetAlert): por isso confere estilo (opacidade, display, visibility) de cada ancestral, não só se existe.
+_BUSY_JS = r"""
+(words) => {
+  if (document.querySelector('.swal-overlay--show-modal')) return true;
+  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i');
+  const shown = (el) => {
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) === 0) return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  return [...document.querySelectorAll('body *')].some((el) => el.children.length === 0 && re.test(el.textContent || '') && shown(el));
 }
 """
 
@@ -147,6 +175,7 @@ class _Table:
     headers: list[str]
     rows: list[list[str]]
     offset: int
+    empty: bool = False
 
 
 class Portal:
@@ -166,17 +195,35 @@ class Portal:
     def fail(self, message: str, cls: type[PortalError] = PortalError) -> None:
         raise cls(message, self.step)
 
-    def visible(self, locator: Locator) -> bool:
+    @staticmethod
+    def first_visible(locator: Locator, limit: int = 12) -> Locator | None:
+        """O primeiro elemento VISÍVEL (o portal tem campos e menus escondidos com as mesmas palavras)."""
         try:
-            return locator.first.is_visible()
+            n = min(locator.count(), limit)
         except PwError:
-            return False
+            return None
+        for i in range(n):
+            item = locator.nth(i)
+            try:
+                if item.is_visible():
+                    return item
+            except PwError:
+                continue
+        return None
+
+    def visible(self, locator: Locator) -> bool:
+        return self.first_visible(locator) is not None
 
     def texts(self, keys: list[str]) -> Locator:
         return self.page.get_by_text(_pattern(keys))
 
     def shows(self, keys: list[str]) -> bool:
         return self.visible(self.texts(keys))
+
+    def shows_title(self, keys: list[str]) -> bool:
+        """Título da tela, com maiúsculas e minúsculas exatas: "SELECIONAR CADASTRO" não é o item de menu
+        "Selecionar cadastro"."""
+        return self.visible(self.page.get_by_text(_pattern(keys, ignore_case=False)))
 
     def check_origin(self) -> None:
         u = urlparse(self.page.url)
@@ -195,43 +242,67 @@ class Portal:
                 return None
             self.page.wait_for_timeout(250)
 
-    def wait_processing(self) -> None:
-        loc = self.texts(self.s["processando"])
+    def busy(self) -> bool:
         try:
-            loc.first.wait_for(state="hidden", timeout=self.settings.step_timeout_ms * 2)
-        except PwTimeout:
-            self.fail('O portal ficou em "Processando..." por tempo demais.')
+            return bool(self.page.evaluate(_BUSY_JS, self.s["processando"]))
+        except PwError:
+            return True  # a página está trocando de endereço
+
+    def wait_processing(self) -> None:
+        deadline = time.monotonic() + self.settings.step_timeout_ms * 2 / 1000
+        while self.busy():
+            if time.monotonic() >= deadline:
+                self.fail('O portal ficou em "Processando..." por tempo demais.')
+            self.page.wait_for_timeout(250)
 
     def portal_down(self) -> bool:
         return self.shows(self.s["portal_fora"])
 
-    def find_field(self, labels: list[str], kind: str = "input") -> Locator | None:
-        page = self.page
+    def error_message(self) -> str | None:
+        loc = self.first_visible(self.page.locator(_ERROR_CSS))
+        if loc is None:
+            return None
+        try:
+            text = re.sub(r"\s+", " ", loc.inner_text()).strip()
+        except PwError:
+            return None
+        return text or None
+
+    def find_field(self, labels: list[str], kind: str = "input", scope: Locator | None = None) -> Locator | None:
+        root = scope or self.page
         candidates: list[Locator] = []
         for lab in labels:
-            candidates += [page.get_by_label(lab, exact=True), page.get_by_placeholder(lab, exact=True)]
+            candidates += [root.get_by_label(lab, exact=True), root.get_by_placeholder(lab, exact=True)]
         for lab in labels:
-            candidates += [page.get_by_label(lab), page.get_by_placeholder(lab)]
+            candidates += [root.get_by_label(lab), root.get_by_placeholder(lab)]
         tag = "select" if kind == "select" else "input[not(@type='hidden')]"
         for lab in labels:
-            candidates.append(page.locator(f"xpath=//*[normalize-space(text())='{lab}']/following::{tag}[1]"))
+            candidates.append(root.locator(f"xpath=//*[normalize-space(text())='{lab}']/following::{tag}[1]"))
         for loc in candidates:
-            if self.visible(loc):
-                return loc.first
+            found = self.first_visible(loc)
+            if found is not None:
+                return found
         return None
 
-    def click_named(self, names: list[str], roles: tuple[str, ...] = ("button", "link")) -> bool:
-        page = self.page
+    def click_named(self, names: list[str], roles: tuple[str, ...] = ("button", "link"), scope: Locator | None = None) -> bool:
+        root = scope or self.page
         for name in names:
-            candidates = [page.get_by_role(role, name=name, exact=True) for role in roles]  # type: ignore[arg-type]
-            candidates += [page.locator(f"input[type=submit][value='{name}'], input[type=button][value='{name}']")]
-            candidates += [page.get_by_role(role, name=name) for role in roles]  # type: ignore[arg-type]
-            candidates += [page.get_by_text(name, exact=True)]
+            candidates = [root.get_by_role(role, name=name, exact=True) for role in roles]  # type: ignore[arg-type]
+            candidates += [root.locator(f"input[type=submit][value='{name}'], input[type=button][value='{name}']")]
+            candidates += [root.get_by_role(role, name=name) for role in roles]  # type: ignore[arg-type]
+            candidates += [root.get_by_text(name, exact=True)]
             for loc in candidates:
-                if self.visible(loc):
-                    loc.first.click()
+                found = self.first_visible(loc)
+                if found is not None:
+                    found.click()
                     return True
         return False
+
+    def login_form(self) -> Locator | None:
+        """O formulário que tem o campo de senha visível (a tela também tem um diálogo escondido de
+        "Redefinir Senha", com outro campo Cpf/Cnpj)."""
+        forms = self.page.locator("form").filter(has=self.page.locator("input[type=password]"))
+        return self.first_visible(forms)
 
     def read_tables(self) -> list[_Table]:
         return [_Table(**t) for t in self.page.evaluate(_READ_TABLES_JS)]
@@ -265,10 +336,12 @@ class Portal:
 
         self.go(STEP_LOGIN)
         ls = self.s["login"]
-        doc = self.find_field(ls["documento"])
-        pwd = self.find_field(ls["senha"])
-        if pwd is None and self.visible(self.page.locator("input[type=password]")):
-            pwd = self.page.locator("input[type=password]").first
+        form = self.login_form()
+        if form is None:
+            self.fail("Não encontrei o formulário de acesso com o campo Senha (o portal pode ter mudado).")
+        assert form is not None
+        doc = self.find_field(ls["documento"], scope=form) or self.first_visible(form.locator("input[type=text], input:not([type])"))
+        pwd = self.first_visible(form.locator("input[type=password]"))
         if doc is None or pwd is None:
             self.fail("Não encontrei os campos CPF/CNPJ e Senha na tela de acesso (o portal pode ter mudado).")
         assert doc is not None and pwd is not None
@@ -279,9 +352,11 @@ class Portal:
         doc.press_sequentially(cnpj, delay=15)
         if parse.only_alnum(doc.input_value()) != cnpj:
             doc.fill(format_cnpj(cnpj))
+        if parse.only_alnum(doc.input_value()) != cnpj:
+            self.fail("O campo CPF/CNPJ não aceitou o CNPJ da empresa (o portal pode ter mudado).")
         self.check_origin()
         pwd.fill(secret)
-        if not self.click_named(ls["acessar"], ("button", "link")):
+        if not (self.click_named(ls["acessar"], ("button", "link"), scope=form) or self.click_named(ls["acessar"], ("button", "link"))):
             self.fail("Não encontrei o botão Acessar.")
         self.wait_processing()
 
@@ -290,12 +365,20 @@ class Portal:
             {
                 "erro": lambda: self.shows(ls["erro_senha"]),
                 "verificacao": lambda: self.shows(ls["verificacao"]) or self.visible(self.page.locator("iframe[src*=captcha], iframe[title*=reCAPTCHA]")),
-                "cadastro": lambda: self.shows(cad["titulo"]),
-                "empresa": lambda: self.shows(emp["titulo"]),
+                "cadastro": lambda: self.shows_title(cad["titulo"]),
+                "empresa": lambda: self.shows_title(emp["titulo"]),
                 "menu": lambda: self.shows(ex["menu"]),
+                "mensagem": lambda: self.error_message() is not None,
                 "fora": self.portal_down,
             }
         )
+        if state == "mensagem":
+            text = self.error_message() or ""
+            plain = parse.strip_accents(text).lower()
+            if _pattern(ls["erro_senha"]).search(text) or ("senha" in plain and "obrigat" not in plain):
+                state = "erro"
+            else:
+                self.fail(f'O portal não aceitou o acesso: "{text[:160]}"')
         if state == "erro":
             self.fail("A Prefeitura recusou a senha. Troque a senha da empresa antes de buscar de novo.", PasswordRejected)
         if state == "verificacao":
@@ -310,10 +393,10 @@ class Portal:
     def choose_registration(self, job: Job, state: str) -> str:
         self.go(STEP_CADASTRO)
         chosen = ""
-        if state == "cadastro" or self.shows(self.s["cadastro"]["titulo"]):
+        if state == "cadastro" or self.shows_title(self.s["cadastro"]["titulo"]):
             chosen = self._select_row(job)
             self.wait_processing()
-            if not self.wait_any({"empresa": lambda: self.shows(self.s["dados_empresa"]["titulo"]), "menu": lambda: self.shows(self.s["extrato"]["menu"])}):
+            if not self.wait_any({"empresa": lambda: self.shows_title(self.s["dados_empresa"]["titulo"]), "menu": lambda: self.shows(self.s["extrato"]["menu"])}):
                 self.fail('Depois de "Selecionar", o portal não mostrou os dados da empresa.')
         return self._verify_company(job, chosen)
 
@@ -321,7 +404,8 @@ class Portal:
         cad = self.s["cadastro"]
         table = None
         for t in self.read_tables():
-            if self.col(t.headers, cad["coluna_tipo"]) is not None and self.col(t.headers, cad["coluna_documento"]) is not None:
+            # o pedaço só com os títulos não tem linhas: vale o que tem as linhas
+            if t.rows and self.col(t.headers, cad["coluna_tipo"]) is not None and self.col(t.headers, cad["coluna_documento"]) is not None:
                 table = t
                 break
         if table is None:
@@ -362,9 +446,9 @@ class Portal:
         row_loc = self.page.locator("table").nth(table.index).locator("xpath=./tbody/tr").nth(ri + table.offset)
         picked = False
         for css in (".ui-radiobutton-box", "input[type=radio]", "[role=radio]", ".ui-chkbox-box", "input[type=checkbox]"):
-            loc = row_loc.locator(css)
-            if self.visible(loc):
-                loc.first.click()
+            loc = self.first_visible(row_loc.locator(css))
+            if loc is not None:
+                loc.click()
                 picked = True
                 break
         if not picked:
@@ -404,50 +488,25 @@ class Portal:
         if not self.click_named(ex["menu"], ("link", "menuitem", "button")):
             self.fail('Não encontrei o menu "Extrato/Guia".')
         self.wait_processing()
-        if not self.wait_any({"ok": lambda: self.shows(ex["titulo"])}):
+        if not self.wait_any({"ok": lambda: self.shows_title(ex["titulo"])}):
             self.fail('A tela "Visualizar débitos" não abriu.')
         self.check_origin()
         if job.cnpj not in parse.cnpjs_in(self.page.inner_text("body")):
             self.fail("o extrato aberto não mostra o CNPJ da empresa no cabeçalho.", NeedsIntervention)
 
-        year_field = self.find_field(ex["exercicio"], "select") or self.find_field(ex["exercicio"])
-        searches: list[int | None] = list(job.fiscal_years) if (job.fiscal_years and year_field is not None) else [None]
-        items: list[dict] = []
-        complete = True
-        pages = 0
-        for year in searches:
-            self.report(STEP_EXTRATO)  # confere cancelamento entre um exercício e outro
-            if year_field is not None:
-                applied = self._set_year(year_field, year)
-                if applied == "sem_opcao":
-                    continue  # o portal não lista o exercício: não há débitos dele
-                if not self.click_named(ex["pesquisar"], ("button", "link")) and applied == "ok":
-                    self.fail('Não encontrei o botão "Pesquisar".')
-                self.wait_processing()
-            got, ok, n = self._read_pages()
-            items += got
-            complete = complete and ok
-            pages += n
+        # A tela já abre com "todos os débitos em aberto": o robô lê tudo (sem mexer no filtro do portal)
+        # e fica só com os exercícios pedidos. Uma linha sem exercício segue para o sistema decidir.
+        items, complete, pages = self._read_pages()
+        if job.fiscal_years:
+            wanted = set(job.fiscal_years)
+            items = [i for i in items if i.get("fiscal_year") is None or i["fiscal_year"] in wanted]
         return items, complete, pages
-
-    def _set_year(self, field: Locator, year: int | None) -> str:
-        tag = (field.evaluate("e => e.tagName") or "").upper()
-        if tag == "SELECT":
-            options: list[list[str]] = field.evaluate("e => [...e.options].map(o => [o.value, (o.text || '').trim()])")
-            if year is None:
-                pick = next((v for v, t in options if not v or re.search(r"todos", t, re.I)), None)
-            else:
-                pick = next((v for v, t in options if t == str(year) or v == str(year)), None)
-            if pick is None:
-                return "sem_opcao" if year is not None else "nada"
-            field.select_option(value=pick)
-            return "ok"
-        field.fill("" if year is None else str(year))
-        return "ok"
 
     def _debts_table(self) -> _Table | None:
         needed = self.s["extrato"]["colunas_obrigatorias"]
         for t in self.read_tables():
+            if not t.rows and not t.empty:
+                continue  # pedaço só com os títulos (tabela "rolável" do portal)
             fields = set(parse.map_headers(t.headers).values())
             if all(self.col(t.headers, [n]) is not None for n in needed) and {"tax_name", "total"} <= fields:
                 return t
@@ -459,9 +518,9 @@ class Portal:
         for name in self.s["extrato"]["proxima"]:
             candidates += [page.get_by_role("link", name=name, exact=True), page.get_by_role("button", name=name, exact=True)]
         for loc in candidates:
-            if not self.visible(loc):
+            el = self.first_visible(loc)
+            if el is None:
                 continue
-            el = loc.first
             disabled = el.evaluate(
                 "e => e.disabled === true || e.getAttribute('aria-disabled') === 'true' || /disabled/i.test(e.className || '')"
             )

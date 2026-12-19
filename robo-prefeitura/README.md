@@ -53,5 +53,17 @@ dados fictícios), inclusive o cenário da gravação: exercício 2026 importa T
 4. Na empresa, aba Taxas → **Configurar senha** (o administrador digita a senha do portal).
 5. Rode `acompanhar-robo`, peça **Buscar na Prefeitura** e confira as taxas com o extrato do portal.
 
-**Ainda não validado no portal real:** os rótulos exatos das telas (feito na calibragem), a paginação do
-extrato e o filtro de exercício. A emissão de guia (PDF) é a etapa 3 e não está neste robô.
+**Calibragem de 19/12/2026 (portal real, uma empresa):** confirmou os rótulos e a estrutura das telas, e o
+portal simulado dos testes passou a imitá-la:
+- campo de senha sem rótulo ligado e diálogo escondido de "Redefinir Senha" com outro campo Cpf/Cnpj;
+- "Processando..." (SweetAlert) que fica na página, só transparente;
+- tabelas PrimeFaces "roláveis" (o pedaço só com títulos não tem linhas);
+- coluna "Insc. municipal";
+- títulos de tela repetidos no menu lateral com outras maiúsculas;
+- o extrato já abre com todos os débitos em aberto (o robô lê tudo e filtra os exercícios pedidos).
+
+**Ainda não visto no portal real:** o aviso de senha errada (o robô usa o texto que o portal mostrar), a
+paginação do extrato com mais de 100 débitos e a seleção com mais de 10 cadastros.
+
+**Para a etapa 3:** num sábado, o portal respondeu "Data do cálculo deve ser um dia útil." ao pedir a guia.
+A emissão de guia (PDF) não está neste robô.

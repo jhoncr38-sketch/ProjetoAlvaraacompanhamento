@@ -59,7 +59,7 @@ def search(pw, mock: MockPortal, j: Job, secret: str = "senha-ficticia", report=
 def test_gravacao_escolhe_empresa_e_importa_2026(pw):
     mock = gravacao()
     result, steps = search(pw, mock, job())
-    assert steps == [STEP_OPEN, STEP_LOGIN, STEP_CADASTRO, STEP_EXTRATO, STEP_EXTRATO]
+    assert steps == [STEP_OPEN, STEP_LOGIN, STEP_CADASTRO, STEP_EXTRATO]
     assert result.registration == "0012345"  # a linha "Empresa", não a "Pessoa" com o mesmo CNPJ
     assert result.complete is True
     by_tax = {(i["tax_name"], i["installment"]): i for i in result.items}
@@ -76,10 +76,11 @@ def test_gravacao_escolhe_empresa_e_importa_2026(pw):
         "charges_amount": "41.38",
         "total": "601.50",
         "days_overdue": 100,
-        "municipal_status": "ABERTO",
     }
+    assert "municipal_status" not in lic  # coluna Situação vazia no portal não vira texto
     assert sum(Decimal(i["total"]) for i in result.items) == Decimal("750.31")  # emolumentos (R$ 3,88) ficam de fora
     assert mock.logins == 1
+    assert mock.actions == 0  # nunca clica em "Emitir Guia" nem "Extrato Débito"
 
 
 def test_todos_os_exercicios_le_todas_as_paginas(pw):
@@ -89,7 +90,7 @@ def test_todos_os_exercicios_le_todas_as_paginas(pw):
     assert "days_overdue" not in result.items[2]  # campo ausente não vira zero
 
 
-def test_exercicio_que_o_portal_nao_lista_nao_tem_debitos(pw):
+def test_exercicio_sem_debitos_no_extrato(pw):
     result, _ = search(pw, gravacao(), job(fiscal_years=[2025]))
     assert result.items == [] and result.complete is True and result.message == "Sem débitos no extrato"
 
@@ -101,12 +102,36 @@ def test_extrato_vazio(pw):
     assert result.items == [] and result.complete and result.message == "Sem débitos no extrato"
 
 
+def test_extrato_vazio_com_aviso_em_ingles(pw):
+    mock = gravacao()
+    mock.rows = []
+    mock.empty_message = "No records found."
+    result, _ = search(pw, mock, job(fiscal_years=None))
+    assert result.items == [] and result.complete
+
+
 def test_senha_incorreta_para_na_primeira_tentativa(pw):
     mock = gravacao()
     with pytest.raises(PasswordRejected) as err:
         search(pw, mock, job(), secret="senha-errada")
     assert err.value.step == STEP_LOGIN
     assert mock.logins == 1
+
+
+def test_aviso_do_portal_que_fala_da_senha_conta_como_senha_recusada(pw):
+    mock = gravacao()
+    mock.login_error = "A senha informada está errada."
+    with pytest.raises(PasswordRejected):
+        search(pw, mock, job(), secret="senha-errada")
+
+
+def test_outro_aviso_na_tela_de_acesso_mostra_o_texto_do_portal(pw):
+    mock = gravacao()
+    mock.login_error = "Acesso bloqueado temporariamente."
+    with pytest.raises(PortalError) as err:
+        search(pw, mock, job(), secret="senha-errada")
+    assert not isinstance(err.value, PasswordRejected)
+    assert "Acesso bloqueado temporariamente." in err.value.message and err.value.step == STEP_LOGIN
 
 
 def test_verificacao_extra_pede_intervencao(pw):
