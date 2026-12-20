@@ -10,11 +10,12 @@ Escolhe o cadastro **Empresa** certo (CNPJ e inscrição) e confere os **Dados E
 - **prévia da guia:** marca no extrato só as taxas escolhidas e lê o resumo "Selecionado" (quantidade, total,
   emolumento). Não emite nada;
 - **emissão da guia** (só depois que alguém confirma a prévia no sistema): faz a prévia de novo e, se os valores
-  forem exatamente os confirmados, clica **uma vez** em "Emitir Guia" e entrega o PDF ao sistema.
+  forem exatamente os confirmados, clica **uma vez** em "Emitir Guia" e entrega o PDF ao sistema;
+- **extrato:** sem marcar nenhuma linha, clica **uma vez** em "Extrato Débito" e entrega o PDF ao sistema.
 
 **O que ele nunca faz:** pagar, parcelar, emitir guia sem confirmação, clicar duas vezes em "Emitir Guia",
-clicar em "Extrato Débito", marcar como paga, excluir taxa, enviar algo ao cliente, contornar CAPTCHA ou
-tentar de novo uma senha recusada.
+clicar em "Extrato Débito" fora da tarefa de extrato, marcar como paga, excluir taxa, enviar algo ao cliente,
+contornar CAPTCHA ou tentar de novo uma senha recusada.
 
 ## Segurança
 
@@ -45,6 +46,18 @@ Resultados possíveis:
   guardado para alguém abrir e aceitar.
 
 Por enquanto, as taxas da guia precisam estar na primeira página do extrato (o portal mostra 100 por página).
+
+## Extrato oficial
+
+Na tela Taxas, o cabeçalho de cada empresa com senha da Prefeitura tem **Emitir extrato**. O robô entra no
+portal, abre Extrato/Guia, confere o CNPJ e clica uma vez em "Extrato Débito". Funciona em qualquer dia. O PDF
+fica guardado no sistema (**Abrir extrato**) e nada muda nas taxas.
+
+Resultados possíveis:
+- **emitido:** o PDF chegou e mostra o CNPJ ou a inscrição da empresa;
+- **conferir:** o PDF chegou, mas o robô não achou o CNPJ nem a inscrição no texto: alguém abre e confere;
+- **falhou:** o portal mostrou um aviso de erro, não devolveu o PDF em 90 segundos, ou mandou um arquivo que
+  não é PDF. É só pedir de novo (o extrato não tem efeito no portal).
 
 ## Uso (dois cliques, nesta pasta)
 

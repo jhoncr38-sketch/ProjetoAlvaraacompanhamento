@@ -40,9 +40,11 @@ DEFAULTS: dict = {
         "vazio": ["nenhum registro", "não há débitos", "nenhum débito", "sem débitos", "não existem débitos", "nenhum resultado", "no records found"],
         "proxima": ["Próxima", "Próximo", "Próxima página"],
         # Guia (Etapa 3): o resumo "Selecionado" só aparece depois de marcar alguma linha. O botão de emitir tem
-        # que ter exatamente este nome (ao lado fica "Extrato Débito", que o robô nunca clica).
+        # que ter exatamente este nome (a guia nunca clica em "Extrato Débito").
         "selecionado": ["Selecionado"],
         "emitir": ["Emitir Guia"],
+        # Extrato oficial: botão ao lado de "Emitir Guia"; a tarefa de extrato clica só nele, sem marcar nada.
+        "extrato_debito": ["Extrato Débito", "Extrato Debito"],
     },
     "portal_fora": ["temporariamente indisponível", "serviço indisponível", "erro interno", "tente novamente mais tarde", "service unavailable"],
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDemoDatabase } from '@/data/mock/demo-seed'
 import { createMockDataSource } from '@/data/mock/mock-data-source'
+import { MOCK_DB_VERSION } from '@/data/mock/mock-db'
 import type { DataSource } from '@/data/types'
 import { sealSecret } from '@/lib/seal'
 
@@ -137,7 +138,7 @@ describe('busca de taxas na Prefeitura (demonstração, robô simulado)', () => 
 
   it('dados salvos na versão 7 ganham a busca e as guias da Prefeitura sem perder nada', async () => {
     const legacy = createDemoDatabase(TODAY) as unknown as Record<string, unknown>
-    for (const key of ['portalRobots', 'portalAccess', 'portalJobs', 'feeReviews', 'demoPortalCaptcha', 'portalGuides', 'portalGuideFiles']) delete legacy[key]
+    for (const key of ['portalRobots', 'portalAccess', 'portalJobs', 'feeReviews', 'demoPortalCaptcha', 'portalGuides', 'portalGuideFiles', 'portalStatements', 'portalStatementFiles']) delete legacy[key]
     legacy.companies = (legacy.companies as Record<string, unknown>[]).map(({ municipalRegistration: _m, ...c }) => c)
     ;(legacy.companies as { legalName: string }[])[0]!.legalName = 'Empresa Alterada Pelo Usuário'
     legacy.version = 7
@@ -150,7 +151,8 @@ describe('busca de taxas na Prefeitura (demonstração, robô simulado)', () => 
     expect((await upgraded.fees.list()).every((f) => f.origin === 'manual')).toBe(true)
     expect(await upgraded.portal.listGuides()).toEqual([])
     expect((await upgraded.fees.list()).every((f) => f.portalGuideId === null)).toBe(true)
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(9)
+    expect(await upgraded.portal.listStatements()).toEqual([])
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(MOCK_DB_VERSION)
   })
 })
 
@@ -215,5 +217,47 @@ describe('guia da Prefeitura (demonstração, robô simulado)', () => {
     await ds.portal.cancelGuide(guideId)
     expect((await ds.portal.listGuides()).find((g) => g.id === guideId)?.status).toBe('cancelada')
     await expect(ds.portal.cancelGuide(guideId)).rejects.toThrow(/já terminou/)
+  })
+})
+
+describe('extrato oficial da Prefeitura (demonstração, robô simulado)', () => {
+  async function waitStatement(id: string) {
+    await vi.waitFor(
+      async () => expect((await ds.portal.listStatements()).find((s) => s.id === id)?.status).not.toBe('emitindo'),
+      { timeout: 4000, interval: 20 },
+    )
+    return (await ds.portal.listStatements()).find((s) => s.id === id)!
+  }
+
+  it('pede o extrato, o robô devolve o PDF e as taxas não mudam', async () => {
+    const [companyId] = await readyCompanies()
+    const before = JSON.stringify(await ds.fees.list({ companyId: companyId! }))
+    const id = await ds.portal.requestStatement(companyId!)
+    await expect(ds.portal.requestStatement(companyId!)).rejects.toThrow(/já está trabalhando/)
+    const statement = await waitStatement(id)
+    expect(statement).toMatchObject({ status: 'emitido', companyId })
+    expect(statement.fileName).toMatch(/^extrato-prefeitura-.*\.pdf$/)
+    const file = await ds.portal.getStatementFile(id)
+    expect(atob(file.contentBase64).startsWith('%PDF-')).toBe(true)
+    expect(JSON.stringify(await ds.fees.list({ companyId: companyId! }))).toBe(before)
+    const job = (await ds.portal.listJobs({ companyId: companyId! })).find((j) => j.statementId === id)
+    expect(job).toMatchObject({ kind: 'extrato', status: 'concluida' })
+  })
+
+  it('empresa sem senha não pede; perfil Consulta não pede; extrato na fila pode ser cancelado', async () => {
+    const access = await ds.portal.listAccess()
+    const companies = await ds.companies.list()
+    const noSecret = companies.find((c) => !access.some((a) => a.companyId === c.id && a.status !== 'sem_senha'))!
+    await expect(ds.portal.requestStatement(noSecret.id)).rejects.toThrow(/senha da Prefeitura/)
+
+    const slow = createMockDataSource({ latencyMs: 0, storage: null, today: () => TODAY, robotStepMs: 200 })
+    const ready = (await slow.portal.listAccess()).filter((a) => a.status === 'pronta').map((a) => a.companyId)
+    const id = await slow.portal.requestStatement(ready[0]!)
+    await slow.portal.cancelStatement(id)
+    expect((await slow.portal.listStatements())[0]?.status).toBe('cancelado')
+    await expect(slow.portal.getStatementFile(id)).rejects.toThrow(/não tem PDF/)
+
+    await ds.demo!.switchUser('consulta')
+    await expect(ds.portal.requestStatement(ready[0]!)).rejects.toThrow()
   })
 })

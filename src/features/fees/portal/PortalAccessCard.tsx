@@ -1,5 +1,5 @@
 import { KeyRound, Landmark } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useDataSource } from '@/app/data-context'
 import { useSession } from '@/app/session'
 import { Button } from '@/components/ui/Button'
@@ -20,8 +20,8 @@ const STATUS_COLOR: Record<PortalAccessStatus, string> = {
   intervencao: 'text-warn-ink',
 }
 
-/** Acesso da empresa ao Portal da Prefeitura: senha, última busca e o botão de buscar. */
-export function PortalAccessCard({ company, onSearch }: { company: Company; onSearch: () => void }) {
+/** Acesso da empresa ao Portal da Prefeitura: senha, última busca, o botão de buscar e `extra` (ex.: "Emitir extrato"). */
+export function PortalAccessCard({ company, onSearch, extra }: { company: Company; onSearch: () => void; extra?: ReactNode }) {
   const ds = useDataSource()
   const toast = useToast()
   const invalidate = useInvalidate()
@@ -111,6 +111,7 @@ export function PortalAccessCard({ company, onSearch }: { company: Company; onSe
               </Button>
             </span>
           )}
+          {extra}
         </div>
       </div>
       {can('fee:write') && blocked && !running && <p className="mt-2 text-[11.5px] text-muted">{blocked}.</p>}

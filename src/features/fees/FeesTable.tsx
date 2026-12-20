@@ -1,4 +1,5 @@
 import { Building2, Check, ChevronDown, ExternalLink, FileDown, FileText, Landmark, Paperclip, Pencil, Send } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/ActionMenu'
 import { Badge } from '@/components/ui/Badge'
@@ -32,12 +33,14 @@ interface Props {
   collapsed: ReadonlySet<string>
   onToggle: (companyId: string) => void
   actions: FeeRowActions
+  /** Botões no cabeçalho de cada empresa (ex.: "Emitir extrato"). */
+  groupActions?: (companyId: string) => ReactNode
 }
 
 const COLUMNS = 7
 
 /** Taxas em tabela: Taxa, Parcela, Valor, Vencimento, Envio, Pagamento e Ações. */
-export function FeesTable({ groups, rows, byCompany, guideByFee, today, canWrite, busyId, collapsed, onToggle, actions }: Props) {
+export function FeesTable({ groups, rows, byCompany, guideByFee, today, canWrite, busyId, collapsed, onToggle, actions, groupActions }: Props) {
   const row = (fee: CompanyFee) => (
     <FeeRow
       key={fee.id}
@@ -76,25 +79,28 @@ export function FeesTable({ groups, rows, byCompany, guideByFee, today, canWrite
               <tbody key={group.companyId}>
                 <tr className="border-t border-line bg-[#f7f9fc]">
                   <td colSpan={COLUMNS} className="p-0">
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      onClick={() => onToggle(group.companyId)}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-hover"
-                    >
-                      <ChevronDown className={cn('size-4 shrink-0 text-ink-soft transition-transform', !open && '-rotate-90')} aria-hidden />
-                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
-                        <Building2 className="size-4" aria-hidden />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-bold text-ink">{title}</span>
-                        {subtitle && <span className="block truncate text-[11px] tracking-wide text-muted uppercase">{subtitle}</span>}
-                      </span>
-                      <span className="text-[12.5px] whitespace-nowrap text-ink-soft">
-                        {group.fees.length} {group.fees.length === 1 ? 'taxa' : 'taxas'} ·{' '}
-                        <strong className="tabular font-semibold text-ink">{formatMoney(group.total)}</strong>
-                      </span>
-                    </button>
+                    <div className="flex items-center gap-2 pr-3">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => onToggle(group.companyId)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 text-left"
+                      >
+                        <ChevronDown className={cn('size-4 shrink-0 text-ink-soft transition-transform', !open && '-rotate-90')} aria-hidden />
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+                          <Building2 className="size-4" aria-hidden />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13.5px] font-bold text-ink">{title}</span>
+                          {subtitle && <span className="block truncate text-[11px] tracking-wide text-muted uppercase">{subtitle}</span>}
+                        </span>
+                        <span className="text-[12.5px] whitespace-nowrap text-ink-soft">
+                          {group.fees.length} {group.fees.length === 1 ? 'taxa' : 'taxas'} ·{' '}
+                          <strong className="tabular font-semibold text-ink">{formatMoney(group.total)}</strong>
+                        </span>
+                      </button>
+                      {groupActions?.(group.companyId)}
+                    </div>
                   </td>
                 </tr>
                 {open && group.fees.map(row)}

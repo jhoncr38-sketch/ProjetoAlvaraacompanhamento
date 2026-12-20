@@ -6,8 +6,9 @@ import { DEFAULT_PORTAL_TAX_NAMES, importSummary, isJobActive, normalizeRegistra
 import { formatCnae, normalizeCnae } from '@/domain/format'
 import { formatCnpj, normalizeCnpj } from '@/domain/cnpj'
 import { can, type Permission } from '@/domain/permissions'
-import type { Alert, AuditLog, Company, CompanyLicense, FeeReview, LicenseConsultation, PortalFeeItem, PortalFeeJob, PortalGuide, PortalGuidePreview, UserProfile, UserRole } from '@/domain/types'
+import type { Alert, AuditLog, Company, CompanyLicense, FeeReview, LicenseConsultation, PortalFeeItem, PortalFeeJob, PortalGuide, PortalGuidePreview, PortalStatement, UserProfile, UserRole } from '@/domain/types'
 import { GUIDE_STATUS_LABEL, guideHasFile, isGuideOpen } from '@/domain/portal-guides'
+import { STATEMENT_STATUS_LABEL } from '@/domain/portal-statements'
 import { AppError } from '../errors'
 import type {
   AlertFilter,
@@ -20,7 +21,7 @@ import type {
   FeeInput,
   SearchResult,
 } from '../types'
-import { addGuideDemo, addPortalDemo, demoGuidePdf, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
+import { addGuideDemo, addPortalDemo, addStatementDemo, demoGuidePdf, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
 import { addMissingCatalog, createDemoDatabase } from './demo-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
 import { createMockSimulationRepository } from './mock-simulation-repository'
@@ -102,6 +103,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         if (parsed.version === 7) parsed = { ...addPortalDemo(parsed), version: 8 }
         // v8 → v9: guias da Prefeitura (começa sem nenhuma).
         if (parsed.version === 8) parsed = { ...addGuideDemo(parsed), version: 9 }
+        // v9 → v10: extratos oficiais da Prefeitura (começa sem nenhum).
+        if (parsed.version === 9) parsed = { ...addStatementDemo(parsed), version: 10 }
         if (parsed.version === MOCK_DB_VERSION) return parsed
       }
     } catch {
@@ -393,9 +396,9 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     const company = findCompany(companyId)
     const status = db.portalAccess.find((a) => a.companyId === companyId)?.status
     if (!status || status === 'sem_senha') throw new AppError('VALIDATION', `A empresa ${company.legalName} não tem a senha da Prefeitura configurada.`)
-    if (status === 'senha_recusada') throw new AppError('VALIDATION', `A Prefeitura recusou a senha de ${company.legalName}. Troque a senha antes de emitir a guia.`)
+    if (status === 'senha_recusada') throw new AppError('VALIDATION', `A Prefeitura recusou a senha de ${company.legalName}. Troque a senha antes de pedir ao robô.`)
     if (db.portalJobs.some((j) => j.companyId === companyId && isJobActive(j.status)))
-      throw new AppError('CONFLICT', `O robô já está trabalhando para ${company.legalName} (busca ou guia). Espere terminar.`)
+      throw new AppError('CONFLICT', `O robô já está trabalhando para ${company.legalName} (busca, guia ou extrato). Espere terminar.`)
   }
 
   function queueGuideJob(guide: PortalGuide, kind: 'previa_guia' | 'emissao_guia') {
@@ -405,6 +408,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
       companyId: guide.companyId,
       kind,
       guideId: guide.id,
+      statementId: null,
       fiscalYears: null,
       status: 'na_fila',
       step: null,
@@ -501,6 +505,61 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     }
   }
 
+  // --- Extrato oficial (demonstração): o robô simulado "clica" em Extrato Débito e devolve um PDF fictício ----
+  const STATEMENT_STEPS = [...ROBOT_STEPS.slice(0, 4), 'Emitindo o extrato (Extrato Débito)'] as const
+
+  function finishStatement(job: PortalFeeJob, statement: PortalStatement, status: PortalStatement['status'], message: string | null, jobStatus: PortalFeeJob['status']) {
+    Object.assign(statement, { status, message, updatedAt: nowISO() })
+    finishJob(job, jobStatus, message ?? (status === 'emitido' ? 'Extrato emitido' : STATEMENT_STATUS_LABEL[status]), jobStatus === 'falhou' ? job.step : null)
+  }
+
+  async function processStatementJob(jobId: string) {
+    const job = db.portalJobs.find((j) => j.id === jobId)
+    const statement = db.portalStatements.find((s) => s.id === job?.statementId)
+    if (!job || !statement) return
+    Object.assign(job, { status: 'em_andamento', startedAt: nowISO() })
+    persist()
+    const company = db.companies.find((c) => c.id === job.companyId)
+    for (const step of STATEMENT_STEPS) {
+      const current = db.portalJobs.find((j) => j.id === jobId)
+      if (!current) return
+      if (current.cancelRequested) return finishStatement(current, statement, 'cancelado', 'Cancelado', 'cancelada')
+      current.step = step
+      persist()
+      await sleep(robotStepMs)
+      if (!company) return finishStatement(current, statement, 'falhou', 'Empresa não encontrada.', 'falhou')
+      if (step === ROBOT_STEPS[1] && db.demoPortalCaptcha.includes(company.id)) {
+        return finishStatement(current, statement, 'falhou', 'Intervenção necessária: o portal pediu uma verificação (CAPTCHA).', 'falhou')
+      }
+    }
+    const current = db.portalJobs.find((j) => j.id === jobId)!
+    const open = db.fees.filter((f) => f.companyId === statement.companyId && f.origin === 'prefeitura' && f.status !== 'paga')
+    const registration = statement.municipalRegistration || company!.municipalRegistration
+    const pdf = demoGuidePdf([
+      'DEMONSTRACAO - NAO E UM EXTRATO DE VERDADE',
+      'EXTRATO DE DEBITOS',
+      company!.legalName,
+      `CNPJ ${formatCnpj(company!.cnpj)}  Inscricao ${registration || '-'}`,
+      ...open.map((f) => `${f.taxName ?? f.description} ${f.fiscalYear ?? ''} parc ${f.installment ?? ''} venc ${f.dueDate}: ${formatMoney(f.amount)}`),
+      `Total: ${formatMoney(open.reduce((s, f) => s + (f.amount ?? 0), 0))}`,
+    ])
+    db.portalStatementFiles[statement.id] = pdf
+    Object.assign(statement, {
+      fileName: `extrato-prefeitura-${registration || 'empresa'}-${today()}.pdf`,
+      fileSize: Math.round((pdf.length * 3) / 4),
+      emittedAt: nowISO(),
+    })
+    const access = db.portalAccess.find((a) => a.companyId === statement.companyId)
+    if (access) Object.assign(access, { status: 'pronta', lastSuccessAt: nowISO(), lastMessage: null, updatedAt: nowISO() })
+    return finishStatement(current, statement, 'emitido', null, 'concluida')
+  }
+
+  function findStatement(id: string): PortalStatement {
+    const statement = db.portalStatements.find((s) => s.id === id)
+    if (!statement) throw new AppError('NOT_FOUND', 'Extrato não encontrado.')
+    return statement
+  }
+
   function kickRobot() {
     if (robotBusy) return
     robotBusy = true
@@ -510,6 +569,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
           const next = db.portalJobs.filter((j) => j.status === 'na_fila').sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
           if (!next) break
           if (next.kind === 'consulta') await processJob(next.id)
+          else if (next.kind === 'extrato') await processStatementJob(next.id)
           else await processGuideJob(next.id)
         }
       } finally {
@@ -1039,6 +1099,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
             companyId,
             kind: 'consulta',
             guideId: null,
+            statementId: null,
             fiscalYears: years,
             status: 'na_fila',
             step: null,
@@ -1226,6 +1287,72 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         const content = db.portalGuideFiles[guideId]
         if (!guideHasFile(guide.status) || !content) throw new AppError('NOT_FOUND', 'A guia não tem PDF guardado.')
         return { fileName: guide.fileName ?? 'guia.pdf', contentBase64: content }
+      },
+      async listStatements(filter = {}) {
+        await wait()
+        return clone(db.portalStatements.filter((s) => !filter.companyId || s.companyId === filter.companyId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+      },
+      async requestStatement(companyId) {
+        await wait()
+        authorize('fee:write')
+        const company = findCompany(companyId)
+        checkGuideCompany(companyId)
+        const statement: PortalStatement = {
+          id: uid(),
+          companyId,
+          municipalRegistration: company.municipalRegistration,
+          status: 'emitindo',
+          message: null,
+          fileName: null,
+          fileSize: null,
+          requestedBy: currentUser().id,
+          emittedAt: null,
+          createdAt: nowISO(),
+          updatedAt: nowISO(),
+        }
+        db.portalStatements.push(statement)
+        db.portalJobs.push({
+          id: uid(),
+          batchId: uid(),
+          companyId,
+          kind: 'extrato',
+          guideId: null,
+          statementId: statement.id,
+          fiscalYears: null,
+          status: 'na_fila',
+          step: null,
+          message: null,
+          failedStep: null,
+          municipalRegistration: company.municipalRegistration,
+          result: null,
+          cancelRequested: false,
+          requestedBy: currentUser().id,
+          createdAt: nowISO(),
+          startedAt: null,
+          finishedAt: null,
+        })
+        persist()
+        kickRobot()
+        return statement.id
+      },
+      async cancelStatement(statementId) {
+        await wait()
+        authorize('fee:write')
+        const statement = findStatement(statementId)
+        if (statement.status !== 'emitindo') throw new AppError('VALIDATION', 'Este extrato já terminou.')
+        for (const job of db.portalJobs.filter((j) => j.statementId === statementId)) {
+          if (job.status === 'na_fila') Object.assign(job, { status: 'cancelada', finishedAt: nowISO(), message: 'Cancelada antes de começar' })
+          else if (isJobActive(job.status)) job.cancelRequested = true
+        }
+        Object.assign(statement, { status: 'cancelado', message: 'Cancelado', updatedAt: nowISO() })
+        persist()
+      },
+      async getStatementFile(statementId) {
+        await wait()
+        const statement = findStatement(statementId)
+        const content = db.portalStatementFiles[statementId]
+        if ((statement.status !== 'emitido' && statement.status !== 'conferir') || !content) throw new AppError('NOT_FOUND', 'O extrato não tem PDF guardado.')
+        return { fileName: statement.fileName ?? 'extrato.pdf', contentBase64: content }
       },
     },
 

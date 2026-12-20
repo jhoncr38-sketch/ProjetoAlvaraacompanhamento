@@ -600,6 +600,8 @@ export function createDemoDatabase(today: ISODate): MockDb {
     feeReviews: [],
     portalGuides: [],
     portalGuideFiles: {},
+    portalStatements: [],
+    portalStatementFiles: {},
     demoPortalCaptcha: portal.captcha,
     alerts,
     notificationLogs: [],

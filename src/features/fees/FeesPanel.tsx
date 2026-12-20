@@ -28,7 +28,8 @@ import type { CompanyOverview } from '@/domain/monitoring'
 import { isJobActive, isRobotOnline } from '@/domain/portal-fees'
 import { latestGuideByFee } from '@/domain/portal-guides'
 import type { CompanyFee, FeeStatus, PortalGuide } from '@/domain/types'
-import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalGuides, usePortalJobs, usePortalRobots } from '@/hooks/queries'
+import { latestStatementByCompany, latestStatementFileByCompany } from '@/domain/portal-statements'
+import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalAccess, usePortalGuides, usePortalJobs, usePortalRobots, usePortalStatements } from '@/hooks/queries'
 import { cn } from '@/lib/cn'
 import { FeeFormModal } from './FeeFormModal'
 import { FeesTable, type FeeRowActions } from './FeesTable'
@@ -36,6 +37,7 @@ import { FeeReviewList } from './portal/FeeReviewList'
 import { GuideModal, openGuidePdf } from './portal/GuideModal'
 import { PortalAccessCard } from './portal/PortalAccessCard'
 import { PortalSearchModal } from './portal/PortalSearchModal'
+import { StatementButton } from './portal/StatementButton'
 
 /** Lista simples (aba da empresa): taxas por página. */
 const PAGE_SIZE = 15
@@ -129,6 +131,11 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
   const { data: robots } = usePortalRobots(queued)
   const robotOff = queued && !!robots && !isRobotOnline(robots.find((r) => r.active))
   const pendingReviews = reviews?.length ?? 0
+  const { data: statements } = usePortalStatements(scope)
+  const { data: access } = usePortalAccess()
+  const latestStatement = useMemo(() => latestStatementByCompany(statements ?? []), [statements])
+  const statementFile = useMemo(() => latestStatementFileByCompany(statements ?? []), [statements])
+  const accessBy = useMemo(() => new Map((access ?? []).map((a) => [a.companyId, a.status])), [access])
 
   const byCompany = useMemo(() => new Map((overviews ?? []).map((o) => [o.company.id, o])), [overviews])
   const companyOptions = useMemo(() => (company ? [company] : (overviews ?? []).filter((o) => o.company.status !== 'inativa')), [company, overviews])
@@ -256,9 +263,23 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
 
   const companyCount = groups?.length ?? 0
 
+  const statementButton = (companyId: string) => {
+    const c = byCompany.get(companyId)?.company
+    return (
+      <StatementButton
+        companyId={companyId}
+        companyName={c?.tradeName || c?.legalName || 'Empresa'}
+        latest={latestStatement.get(companyId)}
+        lastFile={statementFile.get(companyId)}
+        accessStatus={accessBy.get(companyId)}
+        canWrite={canWrite}
+      />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      {company && <PortalAccessCard company={company.company} onSearch={() => setSearch({ batchId: null })} />}
+      {company && <PortalAccessCard company={company.company} onSearch={() => setSearch({ batchId: null })} extra={statementButton(company.company.id)} />}
 
       <div className="flex flex-wrap items-end gap-2 border-b border-line">
         <Tabs
@@ -388,6 +409,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
               collapsed={collapsed}
               onToggle={toggleGroup}
               actions={actions}
+              groupActions={statementButton}
             />
           )}
 

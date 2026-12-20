@@ -664,6 +664,60 @@ await expectOk('PDF que o robô não conferiu fica "conferir" até alguém aceit
   assert((await one('select status from public.portal_guides where id = $1', [guide])).status === 'emitida', 'aceitar')
 })
 
+console.log('\nExtrato oficial da Prefeitura ("Extrato Débito")')
+const ALL_WITH_STATEMENT = '{consulta,previa_guia,emissao_guia,extrato}'
+const claimStatement = async () => (await robot('select public.robot_claim_portal_job($1, $2::text[]) as j', [TOKEN, ALL_WITH_STATEMENT])).j
+const finishStatement = (job, outcome, { message = null, pdf = null, checks = null } = {}) =>
+  robot('select public.robot_finish_statement_job($1, $2, $3, $4, null, $5, $6, $7::jsonb) as r', [
+    TOKEN, job, outcome, message, pdf, pdf && 'extrato.pdf', checks && JSON.stringify(checks),
+  ])
+await expectError('perfil Consulta não pede o extrato', () => as(READER, () => db.query('select public.request_portal_statement($1)', [companyId])), /não permite/)
+await expectOk('extrato: o robô sem o extrato não pega; o novo pega, guarda o PDF e nada muda nas taxas', async () => {
+  const before = (await db.query('select id, status, amount::text from public.company_fees where company_id = $1 order by id', [companyId])).rows
+  const st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  assert((await claimAny()) === null, 'robô sem o extrato pegou a tarefa')
+  await expectErrorInline(() => as(COLAB, () => db.query('select public.request_portal_statement($1)', [companyId])), /já está trabalhando/)
+  const j = await claimStatement()
+  assert(j.kind === 'extrato' && j.statement_id === st && j.sealed_secret === SEALED && j.guide === null, JSON.stringify(j))
+  let refused = false
+  await finishGuide(j.job_id, 'previa', { preview: previewOf([], '0') }).catch(() => {
+    refused = true
+  })
+  assert(refused, 'tarefa de extrato terminou como guia')
+  await finishStatement(j.job_id, 'emitido', { pdf: PDF, checks: { ok: true, cnpj: true } })
+  const s = await one('select status, file_size, file_name, emitted_at from public.portal_statements where id = $1', [st])
+  assert(s.status === 'emitido' && s.file_size > 200 && s.file_name === 'extrato.pdf' && s.emitted_at, JSON.stringify(s))
+  const file = await as(READER, () => one('select public.get_portal_statement_file($1) as f', [st]))
+  assert(file.f.content.replace(/\s/g, '') === PDF, 'PDF diferente')
+  const after = (await db.query('select id, status, amount::text from public.company_fees where company_id = $1 order by id', [companyId])).rows
+  assert(JSON.stringify(after) === JSON.stringify(before), 'o extrato mudou as taxas')
+})
+await expectError('ninguém lê o arquivo do extrato direto pela API', () => as(ADMIN, () => db.query('select content from public.portal_statement_files')), /permission denied/)
+await expectOk('extrato: arquivo que não é PDF é recusado; falha guarda a mensagem; sem conferir fica "conferir"', async () => {
+  let st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  let j = await claimStatement()
+  await expectErrorInline(() => finishStatement(j.job_id, 'emitido', { pdf: Buffer.from('<html>erro</html>' + ' '.repeat(300)).toString('base64') }), /não é um PDF/)
+  await finishStatement(j.job_id, 'falhou', { message: 'O portal não devolveu o PDF do extrato a tempo.' })
+  let s = await one('select status, message from public.portal_statements where id = $1', [st])
+  assert(s.status === 'falhou' && /a tempo/.test(s.message), JSON.stringify(s))
+  st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  j = await claimStatement()
+  await finishStatement(j.job_id, 'emitido', { pdf: PDF, checks: { ok: false } })
+  s = await one('select status, message from public.portal_statements where id = $1', [st])
+  assert(s.status === 'conferir' && /confira/.test(s.message), JSON.stringify(s))
+})
+await expectOk('extrato na fila pode ser cancelado; robô fechado no meio deixa o extrato "falhou"', async () => {
+  let st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  await as(COLAB, () => db.query('select public.cancel_portal_statement($1)', [st]))
+  assert((await one('select status from public.portal_statements where id = $1', [st])).status === 'cancelado', 'cancelar')
+  assert((await claimStatement()) === null, 'pegou a tarefa cancelada')
+  st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  await claimStatement()
+  assert((await claimStatement()) === null, 'pegou outra')
+  const s = await one('select status, message from public.portal_statements where id = $1', [st])
+  assert(s.status === 'falhou' && /fechado/.test(s.message), JSON.stringify(s))
+})
+
 await expectOk('trocar de robô descarta as senhas trancadas para o anterior; desativar também', async () => {
   const TOKEN2 = 'outro-token-ficticio-' + 'y'.repeat(40)
   const act = await newActivation()

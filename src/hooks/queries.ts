@@ -22,6 +22,7 @@ export const qk = {
   portalJobs: (f: { companyId?: string; batchId?: string } = {}) => ['portal', 'jobs', f] as const,
   feeReviews: (f: { companyId?: string } = {}) => ['portal', 'reviews', f] as const,
   portalGuides: (f: { companyId?: string } = {}) => ['portal', 'guides', f] as const,
+  portalStatements: (f: { companyId?: string } = {}) => ['portal', 'statements', f] as const,
   audit: (f: { companyId?: string; limit?: number } = {}) => ['audit', f] as const,
   users: ['users'] as const,
   notifications: ['notifications'] as const,
@@ -95,7 +96,7 @@ export function usePortalJobs(filter: { companyId?: string; batchId?: string } =
         const before = new Map(previous.map((j) => [j.id, j.status]))
         const finished = jobs.some((j) => !isJobActive(j.status) && (before.has(j.id) ? isJobActive(before.get(j.id)!) : true))
         if (finished) {
-          for (const queryKey of [['fees'], ['portal', 'reviews'], ['portal', 'access'], ['portal', 'guides'], ['audit']]) void client.invalidateQueries({ queryKey })
+          for (const queryKey of [['fees'], ['portal', 'reviews'], ['portal', 'access'], ['portal', 'guides'], ['portal', 'statements'], ['audit']]) void client.invalidateQueries({ queryKey })
         }
       }
       return jobs
@@ -113,6 +114,17 @@ export function usePortalGuides(filter: { companyId?: string } = {}, enabled = t
     queryFn: () => ds.portal.listGuides(filter),
     enabled,
     refetchInterval: (query) => (query.state.data?.some((g) => isGuideWorking(g.status)) ? 1500 : false),
+  })
+}
+
+/** Extratos oficiais da Prefeitura; enquanto o robô trabalha num deles, atualiza a cada 1,5 s. */
+export function usePortalStatements(filter: { companyId?: string } = {}, enabled = true) {
+  const ds = useDataSource()
+  return useQuery({
+    queryKey: qk.portalStatements(filter),
+    queryFn: () => ds.portal.listStatements(filter),
+    enabled,
+    refetchInterval: (query) => (query.state.data?.some((s) => s.status === 'emitindo') ? 1500 : false),
   })
 }
 

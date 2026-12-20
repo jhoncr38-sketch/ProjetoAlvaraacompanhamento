@@ -327,7 +327,7 @@ export interface PortalImportResult {
 }
 
 /** Tarefa da fila do robô: busca no extrato, prévia da guia ou emissão da guia. */
-export type PortalJobKind = 'consulta' | 'previa_guia' | 'emissao_guia'
+export type PortalJobKind = 'consulta' | 'previa_guia' | 'emissao_guia' | 'extrato'
 
 export interface PortalFeeJob {
   id: UUID
@@ -336,6 +336,8 @@ export interface PortalFeeJob {
   kind: PortalJobKind
   /** Guia da tarefa (prévia ou emissão). */
   guideId: UUID | null
+  /** Extrato oficial da tarefa ("Extrato Débito"). */
+  statementId: UUID | null
   /** `null` = todos os exercícios. */
   fiscalYears: number[] | null
   status: PortalJobStatus
@@ -411,6 +413,23 @@ export interface PortalGuide {
   requestedBy: UUID | null
   confirmedBy: UUID | null
   confirmedAt: ISODateTime | null
+  emittedAt: ISODateTime | null
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
+}
+
+/** Extrato oficial da Prefeitura (PDF do botão "Extrato Débito" do portal). */
+export type PortalStatementStatus = 'emitindo' | 'emitido' | 'conferir' | 'falhou' | 'cancelado'
+
+export interface PortalStatement {
+  id: UUID
+  companyId: UUID
+  municipalRegistration: string
+  status: PortalStatementStatus
+  message: string | null
+  fileName: string | null
+  fileSize: number | null
+  requestedBy: UUID | null
   emittedAt: ISODateTime | null
   createdAt: ISODateTime
   updatedAt: ISODateTime

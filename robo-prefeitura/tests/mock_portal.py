@@ -245,6 +245,10 @@ class MockPortal:
     emissions: list = field(default_factory=list)  # lançamentos enviados em cada "Emitir Guia"
     extrato_debito: int = 0
     pdf_text: str | None = None  # texto do PDF (padrão: CNPJ, inscrição, códigos e total)
+    # Extrato oficial ("Extrato Débito"): nao_esperado (a guia e a busca nunca clicam) | download | inline | toast | html | nada
+    statement_mode: str = "nao_esperado"
+    statement_posts: list = field(default_factory=list)  # o que veio no formulário a cada "Extrato Débito"
+    statement_text: str | None = None
 
     def install(self, context) -> None:
         session: dict = {"logged": False, "selected": None}
@@ -420,6 +424,20 @@ class MockPortal:
             )
         return make_pdf(text.split("\n"))
 
+    def statement_pdf(self, cad: Cadastro) -> bytes:
+        text = self.statement_text
+        if text is None:
+            text = "\n".join(
+                [
+                    "PREFEITURA MUNICIPAL (DOCUMENTO FICTICIO DE TESTE)",
+                    "EXTRATO DE DEBITOS",
+                    f"CNPJ: {fmt_cnpj(cad.doc)}",
+                    f"Inscricao municipal: {cad.inscricao}",
+                ]
+                + [f"{r.tributo} {r.exercicio} parc {r.parcela} total {r.total}" for r in self.rows]
+            )
+        return make_pdf(text.split("\n"))
+
     # ---------- roteamento ----------
     def handle(self, route, request, session: dict) -> None:
         url = urlparse(request.url)
@@ -490,6 +508,23 @@ class MockPortal:
         if path == EXTRATO_DEBITO:
             self.actions += 1
             self.extrato_debito += 1
+            self.statement_posts.append(request.post_data or "")
+            mode = self.statement_mode
+            cad = session["selected"]
+            if mode == "download" and cad:
+                return route.fulfill(status=200, content_type="application/pdf",
+                                     headers={"Content-Disposition": 'attachment; filename="extratoDebito.pdf"'}, body=self.statement_pdf(cad))
+            if mode == "inline" and cad:
+                return route.fulfill(status=200, content_type="application/pdf", body=self.statement_pdf(cad))
+            if mode == "html":
+                return route.fulfill(status=200, content_type="text/html", headers={"Content-Disposition": 'attachment; filename="erro.html"'},
+                                     body="<html><body>Erro ao gerar o extrato</body></html>")
+            if mode == "toast" and cad:
+                toast = ("<div id='toast-container' class='toast-top-full-width'><div class='toast toast-error'>"
+                         "<div class='toast-message'>Não foi possível gerar o extrato.</div></div></div>")
+                return send(self.extrato_page(cad, "", 1).replace("</body>", toast + "</body>"))
+            if mode == "nada" and cad:
+                return send(self.extrato_page(cad, "", 1))
             return send(self.page("<p>Extrato de débito (não deveria ter sido pedido).</p>"))
         if path == EXTRATO and session["selected"]:
             year = form.get(YEAR_FIELD, query.get("exercicio", "")).strip()

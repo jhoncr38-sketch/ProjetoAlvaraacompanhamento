@@ -60,8 +60,8 @@ class RobotApi:
     def hello(self) -> dict:
         return self._with_token("robot_hello", {})
 
-    def claim(self, kinds: tuple[str, ...] = ("consulta", "previa_guia", "emissao_guia")) -> dict | None:
-        """Próxima tarefa da fila: busca no extrato, prévia da guia ou emissão da guia.
+    def claim(self, kinds: tuple[str, ...] = ("consulta", "previa_guia", "emissao_guia", "extrato")) -> dict | None:
+        """Próxima tarefa da fila: busca no extrato, prévia ou emissão da guia, ou extrato oficial (PDF).
 
         Banco ainda sem as guias (migração 0700 não aplicada): a função não aceita p_kinds. Aí o robô segue só
         com as buscas, como antes, em vez de parar."""
@@ -121,6 +121,29 @@ class RobotApi:
                 "p_message": message,
                 "p_failed_step": failed_step,
                 "p_preview": preview,
+                "p_pdf_base64": pdf_base64,
+                "p_file_name": file_name,
+                "p_checks": checks,
+            },
+        )
+
+    def finish_statement(
+        self,
+        job_id: str,
+        outcome: str,
+        message: str | None = None,
+        failed_step: str | None = None,
+        pdf_base64: str | None = None,
+        file_name: str | None = None,
+        checks: dict | None = None,
+    ) -> dict:
+        return self._with_token(
+            "robot_finish_statement_job",
+            {
+                "p_job_id": job_id,
+                "p_outcome": outcome,
+                "p_message": message,
+                "p_failed_step": failed_step,
                 "p_pdf_base64": pdf_base64,
                 "p_file_name": file_name,
                 "p_checks": checks,

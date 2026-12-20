@@ -8,6 +8,7 @@ from robo.api import ApiError
 from robo.crypto import generate_keypair, seal_for_tests
 from robo.portal import STEP_CADASTRO, STEP_IMPORT, STEP_LOGIN, Cancelled, NeedsIntervention, PasswordRejected, SearchResult
 from robo.guide import STEP_EMIT, STEP_SAVE, GuideResult
+from robo.statement import STEP_SAVE_STATEMENT, STEP_STATEMENT, StatementResult
 from robo.portal import STEP_EXTRATO, PortalError
 from robo.vault import RobotCredentials
 from robo.worker import process_job, run
@@ -22,6 +23,8 @@ class FakeApi:
         self.kinds: list[tuple] = []
         self.guides: list[dict] = []
         self.guide_failures = 0
+        self.statements: list[dict] = []
+        self.statement_failures = 0
 
     def hello(self):
         return {"name": "Robô de teste", "tax_names": ["TLFF"]}
@@ -36,6 +39,14 @@ class FakeApi:
             raise ApiError("sem rede")
         self.guides.append({"outcome": outcome, "message": message, "failed_step": failed_step, "preview": preview,
                             "pdf_base64": pdf_base64, "file_name": file_name, "checks": checks})
+        return {}
+
+    def finish_statement(self, job_id, outcome, message=None, failed_step=None, pdf_base64=None, file_name=None, checks=None):
+        if self.statement_failures:
+            self.statement_failures -= 1
+            raise ApiError("sem rede")
+        self.statements.append({"outcome": outcome, "message": message, "failed_step": failed_step,
+                                "pdf_base64": pdf_base64, "file_name": file_name, "checks": checks})
         return {}
 
     def step(self, job_id, step):
@@ -195,3 +206,49 @@ def test_robo_sem_a_guia_nao_pega_tarefa_de_guia():
     api = FakeApi()
     assert process_job(api, CREDS, guide_data(), search=None, guide=None) == "falhou"
     assert "atualize o robô" in api.guides[0]["message"]
+
+
+def statement_data():
+    return {**job_data(), "job_id": "je", "kind": "extrato", "municipal_registration": "0012345", "statement_id": "ext-1"}
+
+
+def test_extrato_entrega_o_pdf_mesmo_com_cancelar_pedido_depois_de_chegar(monkeypatch):
+    monkeypatch.setattr(worker_module.time, "sleep", lambda s: None)
+    pdf = b"%PDF-1.4 extrato"
+    seen = {}
+
+    def statement(job, secret, report):
+        seen["job"] = job
+        assert secret == SECRET
+        report(STEP_STATEMENT)
+        return StatementResult("emitido", pdf=pdf, file_name="extrato.pdf", checks={"ok": True})
+
+    api = FakeApi(cancel_at=STEP_SAVE_STATEMENT)
+    api.statement_failures = 1  # a rede caiu na primeira entrega: tenta de novo
+    assert process_job(api, CREDS, statement_data(), search=None, statement=statement) == "emitido"
+    assert seen["job"].statement_id == "ext-1" and seen["job"].job.fiscal_years is None
+    assert api.steps == [STEP_STATEMENT, STEP_SAVE_STATEMENT]
+    assert base64.b64decode(api.statements[0]["pdf_base64"]) == pdf and api.statements[0]["file_name"] == "extrato.pdf"
+    assert api.finished == [] and api.guides == []  # extrato nunca vira busca nem guia
+
+
+def test_extrato_com_erro_cancelamento_ou_robo_antigo():
+    def broken(job, secret, report):
+        raise NeedsIntervention("mais de um cadastro", STEP_CADASTRO)
+
+    def cancel(job, secret, report):
+        report(STEP_STATEMENT)
+        raise AssertionError("não devia continuar")
+
+    api = FakeApi(cancel_at=STEP_STATEMENT)
+    assert process_job(api, CREDS, statement_data(), search=None, statement=broken) == "intervencao"
+    assert process_job(api, CREDS, statement_data(), search=None, statement=cancel) == "cancelada"
+    assert process_job(api, CREDS, statement_data(), search=None, statement=None) == "falhou"
+    assert [(s["outcome"], s["failed_step"]) for s in api.statements[:2]] == [("intervencao", STEP_CADASTRO), ("cancelada", None)]
+    assert "atualize o robô" in api.statements[2]["message"]
+
+
+def test_robo_com_o_extrato_pede_tarefas_de_extrato():
+    api = FakeApi()
+    assert run(api, CREDS, search=lambda **kw: None, poll_seconds=0, once=True, guide=lambda **kw: None, statement=lambda **kw: None) == 0
+    assert api.kinds == [("consulta", "previa_guia", "emissao_guia", "extrato")]

@@ -35,6 +35,7 @@ import type {
   PortalFeeJob,
   PortalGuide,
   PortalRobot,
+  PortalStatement,
   CompanyStatus,
   ConsultationType,
   FeeStatus,
@@ -263,6 +264,14 @@ export interface PortalRepository {
   acceptGuide(guideId: string): Promise<void>
   /** PDF da guia (base64). */
   getGuideFile(guideId: string): Promise<{ fileName: string; contentBase64: string }>
+  /** Extratos oficiais da Prefeitura (mais recentes primeiro). */
+  listStatements(filter?: { companyId?: string }): Promise<PortalStatement[]>
+  /** Pede ao robô o extrato da empresa (botão "Extrato Débito" do portal). Devolve o extrato. */
+  requestStatement(companyId: string): Promise<string>
+  /** Desiste de um extrato que ainda não saiu. */
+  cancelStatement(statementId: string): Promise<void>
+  /** PDF do extrato (base64). */
+  getStatementFile(statementId: string): Promise<{ fileName: string; contentBase64: string }>
 }
 
 export interface AlertRepository {

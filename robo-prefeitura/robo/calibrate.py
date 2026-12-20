@@ -4,9 +4,9 @@ Nada é preenchido pelo robô. Antes de gravar, os campos digitados, o estado da
 imagens são removidos e todos os números são trocados por 9. Os arquivos ficam em robo-prefeitura/calibragem
 e servem para ajustar os rótulos em selectors.py ou config/seletores.json.
 
-Guia (Etapa 3): se você clicar em "Emitir Guia" durante a calibragem, o robô anota como o arquivo chegou
-(download, aba nova ou resposta em PDF), o nome e o tamanho, e guarda só o esqueleto do texto do PDF, com os
-números trocados por 9. O PDF em si não é guardado.
+Guia e extrato: se você clicar em "Emitir Guia" ou em "Extrato Débito" durante a calibragem, o robô anota como o
+arquivo chegou (download, aba nova ou resposta em PDF), o nome e o tamanho, e guarda só o esqueleto do texto do
+PDF, com os números trocados por 9. O PDF em si não é guardado.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ def _describe_file(data: bytes) -> list[str]:
 
 
 class _FileWatcher:
-    """Anota o que o portal manda depois de "Emitir Guia", sem guardar o documento."""
+    """Anota o que o portal manda depois de "Emitir Guia" ou "Extrato Débito", sem guardar o documento."""
 
     def __init__(self, context, out: Path) -> None:
         self.out = out
@@ -124,7 +124,8 @@ def run(settings: Settings) -> int:
     print("2) Em cada tela importante, volte aqui e aperte Enter para guardar a tela:")
     print("   a) a tela de acesso (antes de entrar)   b) SELECIONAR CADASTRO (se aparecer)")
     print("   c) a tela com os Dados Empresa           d) Extrato/Guia com a lista de débitos (e a 2ª página, se houver)")
-    print("   e) para a guia: marque UMA taxa, guarde a tela, clique em Emitir Guia e guarde o que aparecer")
+    print("   e) para o extrato: SEM marcar nenhuma taxa, clique em Extrato Débito e aperte Enter quando o PDF chegar")
+    print("   f) para a guia (só em dia útil): marque UMA taxa, guarde a tela, clique em Emitir Guia e guarde o que aparecer")
     print("3) Para terminar, digite F e aperte Enter.\n")
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=False)

@@ -61,6 +61,7 @@ export const PORTAL_JOB_KIND_LABEL: Record<PortalJobKind, string> = {
   consulta: 'Busca no extrato',
   previa_guia: 'Prévia da guia',
   emissao_guia: 'Emissão da guia',
+  extrato: 'Extrato da Prefeitura',
 }
 
 /** "Busca no extrato · 2026" ou "Emissão da guia". */

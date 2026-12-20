@@ -32,6 +32,7 @@ import type {
   PortalFeeJob,
   PortalGuide,
   PortalRobot,
+  PortalStatement,
   Sector,
   SectorLicenseRule,
   SystemSettings,
@@ -74,6 +75,9 @@ export interface MockDb {
   portalGuides: PortalGuide[]
   /** PDF das guias (base64), só na demonstração. */
   portalGuideFiles: Record<string, string>
+  portalStatements: PortalStatement[]
+  /** PDF dos extratos (base64), só na demonstração. */
+  portalStatementFiles: Record<string, string>
   /** Só na demonstração: empresas em que o robô simulado encontra uma verificação (CAPTCHA). */
   demoPortalCaptcha: string[]
   alerts: Alert[]
@@ -96,4 +100,5 @@ export interface MockDb {
 // v7: setores novos (Construção Civil, Comércio, Transporte, Telecomunicações) e taxas das empresas.
 // v8: busca de taxas na Prefeitura (inscrição municipal, acesso, buscas, revisão).
 // v9: guias da Prefeitura emitidas pelo robô (prévia, confirmação, PDF).
-export const MOCK_DB_VERSION = 9
+// v10: extrato oficial da Prefeitura ("Extrato Débito") pedido ao robô.
+export const MOCK_DB_VERSION = 10

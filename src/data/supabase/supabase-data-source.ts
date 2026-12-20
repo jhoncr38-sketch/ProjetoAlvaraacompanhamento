@@ -26,6 +26,7 @@ import {
   toFeeReview,
   toPortalAccess,
   toPortalGuide,
+  toPortalStatement,
   toPortalJob,
   toPortalRobot,
   toLicense,
@@ -529,6 +530,22 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
       },
       async getGuideFile(guideId) {
         const r = (await run(sb.rpc('get_portal_guide_file', { p_guide_id: guideId }))) as { file_name: string; content: string }
+        return { fileName: r.file_name, contentBase64: r.content }
+      },
+      async listStatements(filter = {}) {
+        // Sem o PDF (fica numa tabela à parte, só pela função get_portal_statement_file).
+        let q = sb.from('portal_statements').select('*').order('created_at', { ascending: false }).limit(300)
+        if (filter.companyId) q = q.eq('company_id', filter.companyId)
+        return ((await run(q)) as Row[]).map(toPortalStatement)
+      },
+      async requestStatement(companyId) {
+        return (await run(sb.rpc('request_portal_statement', { p_company_id: companyId }))) as string
+      },
+      async cancelStatement(statementId) {
+        await run(sb.rpc('cancel_portal_statement', { p_statement_id: statementId }))
+      },
+      async getStatementFile(statementId) {
+        const r = (await run(sb.rpc('get_portal_statement_file', { p_statement_id: statementId }))) as { file_name: string; content: string }
         return { fileName: r.file_name, contentBase64: r.content }
       },
     },

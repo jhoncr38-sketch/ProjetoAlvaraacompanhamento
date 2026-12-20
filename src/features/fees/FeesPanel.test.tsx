@@ -65,7 +65,7 @@ describe('página de Taxas', () => {
     const user = userEvent.setup()
     renderWith(createMockDataSource({ latencyMs: 0, storage: null }))
     const table = await screen.findByRole('table', {}, { timeout: 4000 })
-    const group = within(table).getByRole('button', { name: /Restaurante ABC/ })
+    const group = within(table).getByRole('button', { name: /Restaurante ABC/, expanded: true })
     expect(within(table).getByText('Taxa de renovação do Alvará')).toBeTruthy()
     await user.click(group)
     expect(group.getAttribute('aria-expanded')).toBe('false')

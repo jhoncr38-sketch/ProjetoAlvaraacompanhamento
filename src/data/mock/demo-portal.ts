@@ -132,6 +132,16 @@ export function addPortalDemo(db: MockDb): MockDb {
 }
 
 /** Atualiza um banco de demonstração salvo na v8 para a v9 (guias da Prefeitura) sem perder nada. */
+/** v9 → v10: extratos oficiais da Prefeitura (começa sem nenhum). */
+export function addStatementDemo(db: MockDb): MockDb {
+  return {
+    ...db,
+    portalJobs: db.portalJobs.map((j) => ({ ...j, statementId: j.statementId ?? null })),
+    portalStatements: db.portalStatements ?? [],
+    portalStatementFiles: db.portalStatementFiles ?? {},
+  }
+}
+
 export function addGuideDemo(db: MockDb): MockDb {
   return {
     ...db,
