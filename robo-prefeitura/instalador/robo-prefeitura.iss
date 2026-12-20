@@ -68,7 +68,8 @@ Name: "{group}\Desinstalar o robô"; Filename: "{uninstallexe}"; Check: not IsTe
 Name: "{userstartup}\Robô da Prefeitura"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-m robo servico"; WorkingDir: "{app}"; IconFilename: "{app}\instalador\robo-prefeitura.ico"; Check: not IsTest
 
 [Run]
-Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-m robo servico"; WorkingDir: "{app}"; Flags: nowait; Check: ShouldStartRobot
+; o robô é ligado no [Code] (StartRobot), depois da preparação: entradas do [Run] sem "postinstall" rodam
+; antes de ssPostInstall, quando o ambiente (.venv) ainda nem existe na primeira instalação
 Filename: "{#SiteUrl}/taxas"; Description: "Abrir o sistema"; Flags: postinstall shellexec skipifsilent nowait unchecked
 Filename: "{#DataDir}\logs\instalacao.log"; Description: "Ver o relatório da instalação"; Flags: postinstall shellexec skipifsilent nowait unchecked
 
@@ -200,6 +201,19 @@ begin
   DeleteFile(CodeFile);
 end;
 
+procedure StartRobot();
+var
+  Rc: Integer;
+begin
+  if not ShouldStartRobot() then
+    exit;
+  if Exec(ExpandConstant('{app}\.venv\Scripts\pythonw.exe'), '-m robo servico', ExpandConstant('{app}'),
+    SW_SHOWNORMAL, ewNoWait, Rc) then
+    Log('Robô ligado')
+  else
+    Log(Format('Não consegui ligar o robô (código %d)', [Rc]));
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   LogFile: String;
@@ -209,6 +223,7 @@ begin
     RunSetupScript();
     LogFile := ExpandConstant('{#DataDir}\logs\instalacao.log');
     Log(Format('Preparação do robô terminou com o código %d (detalhes em %s)', [SetupResult, LogFile]));
+    StartRobot();
     if FromUpdater() or IsTest() then
       exit;
     if SetupResult = 3 then
