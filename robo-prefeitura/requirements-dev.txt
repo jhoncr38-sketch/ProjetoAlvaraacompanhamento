@@ -1,0 +1,3 @@
+# Para quem mexe no robô: as bibliotecas dele mais as dos testes.
+-r requirements.txt
+pytest==9.1.1

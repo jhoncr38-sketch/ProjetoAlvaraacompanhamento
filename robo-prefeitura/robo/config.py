@@ -11,6 +11,17 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AlvaraRoboPrefeitura"
 
+# Sinais entre o robô ligado, o ícone, o instalador e o desinstalador (arquivos em DATA_DIR).
+STOP_FLAG = DATA_DIR / "parar.flag"  # o robô termina a tarefa atual e desliga
+SHOW_BROWSER_FLAG = DATA_DIR / "mostrar-navegador.flag"  # as próximas tarefas abrem o navegador visível
+LOG_FILE = DATA_DIR / "logs" / "robo.log"
+# Um robô por vez neste usuário do Windows (o instalador procura este nome para desligá-lo antes de trocar arquivos).
+MUTEX_NAME = "Local\\AlvaraRoboPrefeitura"
+
+DEFAULT_SITE_URL = "https://projeto-alvaraacompanhamento.vercel.app"
+# Releases deste repositório: de onde o robô instalado baixa as versões novas (Instalar-Robo-Prefeitura.exe).
+DEFAULT_UPDATE_REPO = "jhoncr38-sketch/ProjetoAlvaraacompanhamento"
+
 OFFICIAL_HOST = "portal.teresina.pi.gov.br"
 OFFICIAL_LOGIN_URL = f"https://{OFFICIAL_HOST}/portal-web/paginas/login/"
 
@@ -32,6 +43,8 @@ class Settings:
     portal_login_url: str = OFFICIAL_LOGIN_URL
     poll_seconds: float = 8.0
     step_timeout_ms: int = 30_000
+    site_url: str = DEFAULT_SITE_URL
+    update_repo: str = DEFAULT_UPDATE_REPO
 
     @property
     def portal_host(self) -> str:
@@ -74,10 +87,18 @@ def get_settings(env: dict[str, str] | None = None) -> Settings:
     parsed = urlparse(login_url)
     if parsed.scheme != "https" or not allowed_portal_host(parsed.hostname or ""):
         raise ConfigError("O robô só entra no portal oficial da Prefeitura de Teresina.")
+    site_url = (env.get("ALVARA_SITE_URL") or DEFAULT_SITE_URL).rstrip("/")
+    if urlparse(site_url).scheme != "https":
+        raise ConfigError("Endereço do sistema inválido (ALVARA_SITE_URL).")
+    update_repo = env.get("ALVARA_UPDATE_REPO") or DEFAULT_UPDATE_REPO
+    if not re.match(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", update_repo):
+        raise ConfigError("Repositório de atualizações inválido (ALVARA_UPDATE_REPO).")
     return Settings(
         supabase_url=url,
         anon_key=key,
         portal_login_url=login_url,
         poll_seconds=float(env.get("ALVARA_POLL_SECONDS") or 8),
         step_timeout_ms=int(env.get("ALVARA_STEP_TIMEOUT_MS") or 30_000),
+        site_url=site_url,
+        update_repo=update_repo,
     )

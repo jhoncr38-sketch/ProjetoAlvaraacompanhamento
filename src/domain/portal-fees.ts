@@ -40,6 +40,9 @@ export function portalFeeLabel(taxName: string, fiscalYear: number, installment:
  */
 export const ROBOT_OFFLINE_AFTER_MS = 2 * 60_000
 
+/** Instalador do robô (Windows): a Release mais nova do repositório, a mesma de onde os robôs instalados se atualizam. */
+export const ROBOT_DOWNLOAD_URL = 'https://github.com/jhoncr38-sketch/ProjetoAlvaraacompanhamento/releases/latest/download/Instalar-Robo-Prefeitura.exe'
+
 export function isRobotOnline(robot: Pick<PortalRobot, 'lastSeenAt'> | undefined | null, now: number = Date.now()): boolean {
   if (!robot?.lastSeenAt) return false
   return now - new Date(robot.lastSeenAt).getTime() < ROBOT_OFFLINE_AFTER_MS

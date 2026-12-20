@@ -1,7 +1,8 @@
-# Mesmas versões do robô do SIAT (aproveitam o navegador do Playwright já baixado).
+# Bibliotecas do robô (o instalador instala estas). Mesmas versões do robô do SIAT.
 playwright==1.63.0
 httpx==0.28.1
 cryptography==50.0.1
 keyring==25.7.0
 pypdf==7.4.2
-pytest==9.1.1
+pystray==0.19.5
+pillow==12.3.0

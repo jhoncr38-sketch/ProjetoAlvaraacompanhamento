@@ -251,9 +251,15 @@ def run(
     stop: Callable[[], bool] = lambda: False,
     guide: GuideFn | None = None,
     statement: StatementFn | None = None,
+    status: Callable[[str], None] = lambda _s: None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Roda até ser fechado (ou, com once, até esvaziar a fila). Devolve o código de saída."""
+    """Roda até ser fechado (ou, com once, até esvaziar a fila). Devolve o código de saída.
+
+    status recebe "esperando", "trabalhando", "sem_conexao" ou "desativado" (para o ícone ao lado do relógio);
+    sleep pode ser interrompido por quem liga o robô, para desligar sem esperar a próxima consulta à fila."""
     hello = api.hello()
+    status("esperando")
     log.info("Robô '%s' ligado. Esperando buscas, guias e extratos pedidos no sistema (tela Taxas).", hello.get("name"))
     kinds: tuple[str, ...] = ("consulta",)
     if guide is not None:
@@ -268,18 +274,22 @@ def run(
             backoff = poll_seconds
         except ApiError as exc:
             if exc.unauthorized:
+                status("desativado")
                 log.error("Este robô foi desativado no sistema. Ative de novo com um código novo.")
                 return 2
+            status("sem_conexao")
             log.warning("Sem conexão com o sistema (%s). Tentando de novo em %ss.", exc, int(backoff))
-            time.sleep(backoff)
+            sleep(backoff)
             backoff = min(backoff * 2, 300)
             continue
         if data:
+            status("trabalhando")
             try:
                 process_job(api, creds, data, search, guide, statement)
             except ApiError as exc:
                 log.warning("Não consegui entregar o resultado (%s). A tarefa aparecerá como falha.", exc)
             continue
+        status("esperando")
         if once:
             return 0
         if time.monotonic() - last_hello > 60:
@@ -288,5 +298,5 @@ def run(
             except ApiError:
                 pass
             last_hello = time.monotonic()
-        time.sleep(poll_seconds)
+        sleep(poll_seconds)
     return 0

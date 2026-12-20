@@ -18,3 +18,7 @@ robo-prefeitura/.venv/
 robo-prefeitura/calibragem/
 robo-prefeitura/config/seletores.json
 .pytest_cache/
+
+# Instalador do robô (gerado) e o Python embutido (baixado)
+robo-prefeitura/dist/
+robo-prefeitura/instalador/cache/

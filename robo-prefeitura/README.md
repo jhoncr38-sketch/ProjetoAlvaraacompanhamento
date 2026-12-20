@@ -59,17 +59,62 @@ Resultados possíveis:
 - **falhou:** o portal mostrou um aviso de erro, não devolveu o PDF em 90 segundos, ou mandou um arquivo que
   não é PDF. É só pedir de novo (o extrato não tem efeito no portal).
 
-## Uso (dois cliques, nesta pasta)
+## Instalador (para o computador do escritório)
+
+Como o robô do SIAT: um `Instalar-Robo-Prefeitura.exe` que se baixa pelo sistema
+(**Configurações → Prefeitura (taxas) → Baixar o robô**).
+
+**Instalar:**
+1. Abra o instalador. O Windows pode avisar “O Windows protegeu o computador”: clique em **Mais informações →
+   Executar assim mesmo** (o programa não tem assinatura paga).
+2. Na tela **Ativar este computador**, digite o código de **Configurações → Prefeitura (taxas) → Ativar o robô**.
+   Computador já ativado não pede código.
+3. No fim, o robô já está ligado: ícone ao lado do relógio. Ele liga sozinho quando o usuário entra no Windows.
+
+Não pede senha de administrador: instala só para o usuário do Windows que rodar, em
+`%LOCALAPPDATA%\Programs\Robo da Prefeitura`. Leva o Python 3.12 dentro e, na primeira vez, baixa as bibliotecas
+e o navegador (precisa de internet, cerca de 2 minutos). Relatório: `%LOCALAPPDATA%\AlvaraRoboPrefeitura\logs\instalacao.log`.
+
+**O ícone ao lado do relógio** muda de cor:
+
+| Cor | Significado |
+|---|---|
+| Verde | Ligado, esperando pedidos do sistema |
+| Azul | Trabalhando numa tarefa da Prefeitura |
+| Laranja | Sem conexão com o sistema, atualizando ou desligando |
+| Vermelho | Precisa de você: ativar este computador (ou o robô foi desativado no sistema) |
+
+Menu do botão direito: abrir o sistema, **mostrar o navegador nas tarefas** (para acompanhar), ativar este
+computador, calibrar, ver o registro, procurar atualização e desligar. Desligar sempre espera a tarefa atual terminar.
+
+**Atualizar:** é automático. O robô procura versão nova ao ligar e a cada 30 minutos nas Releases do GitHub
+(repositório do sistema, Release `robo-vX.Y.Z` com o arquivo `Instalar-Robo-Prefeitura.exe`). Baixa, confere o
+SHA-256 e instala quando não há tarefa em andamento; depois liga de novo sozinho.
+
+**Desinstalar:** Configurações do Windows → Aplicativos → **Robô da Prefeitura**. A ativação fica guardada
+(reinstalar não pede código). Para tirar o acesso do computador, desative o robô no sistema.
+
+**Publicar uma versão nova:**
+1. Mude `__version__` em `robo/__init__.py`.
+2. Rode `gerar-instalador` (precisa do Inno Setup 6). Sai `dist\<versão>\Instalar-Robo-Prefeitura.exe` e as notas
+   com o SHA-256.
+3. No GitHub, crie a Release `robo-v<versão>` com esse arquivo e as notas. Os robôs instalados se atualizam e o
+   botão do sistema passa a baixar a versão nova.
+
+## Uso pela pasta (desenvolvimento)
 
 | Arquivo | Para quê |
 |---|---|
-| `instalar-robo` | Só em computador novo: prepara o Python, os pacotes e o navegador. |
+| `instalar-robo` | Só em computador novo: prepara o Python, os pacotes (com os de teste) e o navegador. |
 | `ativar-robo` | Ativa este computador com o código de **Configurações → Prefeitura (taxas) → Ativar o robô**. |
 | `iniciar-robo` | Deixa o robô ligado esperando as buscas (navegador escondido). Fechar a janela desliga. |
 | `acompanhar-robo` | Igual, mas mostrando o navegador: para homologar e acompanhar. |
 | `calibrar-robo` | Abre o portal para **você** entrar; guarda o “esqueleto” das telas (números mascarados) em `calibragem/`. |
+| `gerar-instalador` | Gera o instalador (veja acima). |
 
-Linha de comando: `.venv\Scripts\python.exe -m robo ativar|rodar [--ver] [--uma-vez]|calibrar|status`.
+Um robô por vez: com o robô instalado ligado (ícone), `iniciar-robo` e `acompanhar-robo` avisam e não ligam.
+
+Linha de comando: `.venv\Scripts\python.exe -m robo ativar [--janela]|rodar [--ver] [--uma-vez]|servico|calibrar|status|versao`.
 
 ## Se o portal mudar
 
@@ -79,7 +124,8 @@ aparece como esperado, a busca falha com a **etapa** em que parou (Histórico �
 
 ## Testes
 
-`.venv\Scripts\python.exe -m pytest` — portal simulado em `tests/mock_portal.py` (endereço `.invalid`,
+`.venv\Scripts\python.exe -m pytest` — atualização automática e robô em segundo plano em `tests/test_atualizar.py` e
+`tests/test_servico.py` (sem internet nem navegador). Portal simulado em `tests/mock_portal.py` (endereço `.invalid`,
 dados fictícios), inclusive o cenário da gravação: exercício 2026 importa TAXA LICENCA OPERACAO parcela 3
 (R$ 601,50) e TLFF parcela 1 (R$ 148,81), total R$ 750,31; a parcela 4 de 2027 fica de fora.
 A guia é testada em `tests/test_guide_flow.py`: prévia sem clique, emissão com um clique só, valores que
