@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components/ui/Toast'
 import { createMockDataSource } from '@/data/mock/mock-data-source'
 import type { DataSource } from '@/data/types'
 import { FeesPanel } from '../FeesPanel'
+import { openFeeGroups } from '../testing'
 
 function renderWith(ds: DataSource) {
   return render(
@@ -48,6 +49,7 @@ describe('Emitir guia na Prefeitura (robô simulado)', () => {
     const user = userEvent.setup()
     renderWith(await withPortalFees('2026-12-21'))
 
+    await openFeeGroups(user)
     const [emit] = await screen.findAllByRole('button', { name: /^Emitir guia na Prefeitura:/ }, { timeout: 4000 })
     await user.click(emit!)
     const dialog = await screen.findByRole('dialog', { name: 'Emitir guia na Prefeitura' })
@@ -75,6 +77,7 @@ describe('Emitir guia na Prefeitura (robô simulado)', () => {
     const user = userEvent.setup()
     renderWith(await withPortalFees('2026-12-19'))
 
+    await openFeeGroups(user)
     const [emit] = await screen.findAllByRole('button', { name: /^Emitir guia na Prefeitura:/ }, { timeout: 4000 })
     await user.click(emit!)
     const dialog = await screen.findByRole('dialog', { name: 'Emitir guia na Prefeitura' })

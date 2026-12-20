@@ -113,7 +113,8 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
   const [filters, setFilters] = useState<FeeFilters>(NO_FEE_FILTERS)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  // Empresas abertas na lista. Começa tudo recolhido (pedido do usuário): só abre a que ele clicar.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [editing, setEditing] = useState<CompanyFee | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -184,7 +185,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
     setPage(1)
   }
   const toggleGroup = (companyId: string) =>
-    setCollapsed((prev) => {
+    setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(companyId)) next.delete(companyId)
       else next.add(companyId)
@@ -287,7 +288,10 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
           variant="underline"
           className="border-b-0"
           value={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            setTab(next)
+            setExpanded(new Set())
+          }}
           items={[
             { id: 'lancamentos', label: 'Lançamentos' },
             { id: 'revisao', label: 'Revisão da Prefeitura', badge: pendingReviews },
@@ -406,7 +410,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
               today={today}
               canWrite={canWrite}
               busyId={busyId}
-              collapsed={collapsed}
+              expanded={expanded}
               onToggle={toggleGroup}
               actions={actions}
               groupActions={statementButton}

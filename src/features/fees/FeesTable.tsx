@@ -30,7 +30,8 @@ interface Props {
   today: ISODate
   canWrite: boolean
   busyId: string | null
-  collapsed: ReadonlySet<string>
+  /** Empresas abertas; as demais ficam recolhidas (o padrão). */
+  expanded: ReadonlySet<string>
   onToggle: (companyId: string) => void
   actions: FeeRowActions
   /** Botões no cabeçalho de cada empresa (ex.: "Emitir extrato"). */
@@ -40,7 +41,7 @@ interface Props {
 const COLUMNS = 7
 
 /** Taxas em tabela: Taxa, Parcela, Valor, Vencimento, Envio, Pagamento e Ações. */
-export function FeesTable({ groups, rows, byCompany, guideByFee, today, canWrite, busyId, collapsed, onToggle, actions, groupActions }: Props) {
+export function FeesTable({ groups, rows, byCompany, guideByFee, today, canWrite, busyId, expanded, onToggle, actions, groupActions }: Props) {
   const row = (fee: CompanyFee) => (
     <FeeRow
       key={fee.id}
@@ -74,7 +75,7 @@ export function FeesTable({ groups, rows, byCompany, guideByFee, today, canWrite
             const company = byCompany.get(group.companyId)?.company
             const title = company?.tradeName || company?.legalName || 'Empresa'
             const subtitle = company?.tradeName && company.tradeName !== company.legalName ? company.legalName : null
-            const open = !collapsed.has(group.companyId)
+            const open = expanded.has(group.companyId)
             return (
               <tbody key={group.companyId}>
                 <tr className="border-t border-line bg-[#f7f9fc]">

@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components/ui/Toast'
 import { createMockDataSource } from '@/data/mock/mock-data-source'
 import type { DataSource } from '@/data/types'
 import { FeesPanel } from './FeesPanel'
+import { openFeeGroups } from './testing'
 
 function renderWith(ds: DataSource) {
   return render(
@@ -37,10 +38,11 @@ describe('página de Taxas', () => {
     const table = await screen.findByRole('table', {}, { timeout: 4000 })
     expect(screen.getByRole('tab', { name: 'Lançamentos' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('tab', { name: /^Revisão da Prefeitura/ })).toBeTruthy()
-    // Um grupo por empresa, com quantidade e total.
-    const groups = within(table).getAllByRole('button', { expanded: true })
-    expect(groups.length).toBe(2)
+    // Um grupo por empresa, com quantidade e total; todos começam recolhidos.
+    expect(within(table).getAllByRole('button', { name: /\d+ taxas? ·/, expanded: false }).length).toBe(2)
+    expect(within(table).queryByText('Taxa de renovação do Alvará')).toBeNull()
     expect(screen.getByText(/^5 taxas em 2 empresas/)).toBeTruthy()
+    await openFeeGroups(user)
 
     const due = screen.getByRole('combobox', { name: 'Vencimento' })
     expect(within(due).getByRole('option', { name: 'Vencidas (2)' })).toBeTruthy()
@@ -61,17 +63,24 @@ describe('página de Taxas', () => {
     expect(within(send).getByRole('option', { name: 'A enviar (1)' })).toBeTruthy()
   })
 
-  it('recolhe e abre o grupo de uma empresa', async () => {
+  it('começa com as empresas recolhidas, abre e recolhe ao clicar, e volta recolhida ao trocar de aba', async () => {
     const user = userEvent.setup()
     renderWith(createMockDataSource({ latencyMs: 0, storage: null }))
     const table = await screen.findByRole('table', {}, { timeout: 4000 })
-    const group = within(table).getByRole('button', { name: /Restaurante ABC/, expanded: true })
-    expect(within(table).getByText('Taxa de renovação do Alvará')).toBeTruthy()
-    await user.click(group)
-    expect(group.getAttribute('aria-expanded')).toBe('false')
+    const group = within(table).getByRole('button', { name: /Restaurante ABC/, expanded: false })
     expect(within(table).queryByText('Taxa de renovação do Alvará')).toBeNull()
     await user.click(group)
+    expect(group.getAttribute('aria-expanded')).toBe('true')
     expect(within(table).getByText('Taxa de renovação do Alvará')).toBeTruthy()
+    await user.click(group)
+    expect(within(table).queryByText('Taxa de renovação do Alvará')).toBeNull()
+
+    await user.click(group)
+    await user.click(screen.getByRole('tab', { name: /^Revisão da Prefeitura/ }))
+    await user.click(screen.getByRole('tab', { name: 'Lançamentos' }))
+    const again = await screen.findByRole('table', {}, { timeout: 4000 })
+    expect(within(again).getByRole('button', { name: /Restaurante ABC/, expanded: false })).toBeTruthy()
+    expect(within(again).queryByText('Taxa de renovação do Alvará')).toBeNull()
   })
 
   it('perfil Consulta vê a lista, mas sem os botões de cadastrar, marcar ou editar', async () => {
@@ -79,7 +88,7 @@ describe('página de Taxas', () => {
     const ds = createMockDataSource({ latencyMs: 0, storage: null })
     await ds.demo!.switchUser('consulta')
     renderWith(ds)
-    await screen.findByRole('table', {}, { timeout: 4000 })
+    await openFeeGroups(user)
     expect(screen.queryByRole('button', { name: /Nova taxa/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Buscar na Prefeitura/ })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Mais ações: Taxa de renovação do Alvará' }))

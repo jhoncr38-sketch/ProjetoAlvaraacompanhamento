@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components/ui/Toast'
 import { createMockDataSource } from '@/data/mock/mock-data-source'
 import type { DataSource } from '@/data/types'
 import { FeesPanel } from '../FeesPanel'
+import { openFeeGroups } from '../testing'
 
 function renderWith(ds: DataSource) {
   return render(
@@ -60,6 +61,7 @@ describe('Buscar na Prefeitura (robô simulado)', () => {
 
     // As taxas importadas aparecem em "Lançamentos" com o nome legível do tributo.
     await user.click(screen.getByRole('tab', { name: 'Lançamentos' }))
+    await openFeeGroups(user)
     expect((await screen.findAllByText('Licença de Operação')).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Exercício 2026').length).toBeGreaterThan(0)
   }, 20000)
