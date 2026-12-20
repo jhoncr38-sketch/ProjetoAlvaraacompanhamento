@@ -48,16 +48,19 @@ describe('Buscar na Prefeitura (robô simulado)', () => {
     expect(within(dialog).getByText('Falhou')).toBeTruthy()
     expect(within(dialog).getAllByText('Concluída').length).toBeGreaterThan(0)
 
+    // "Revisar itens" fecha a busca e abre a aba "Revisão da Prefeitura".
     await user.click(within(dialog).getByRole('button', { name: /Revisar itens/ }))
-    const review = await screen.findByRole('dialog', { name: 'Revisar itens da Prefeitura' })
-    expect(within(review).getAllByText('Tributo fora da lista').length).toBeGreaterThan(0)
+    expect(screen.getByRole('tab', { name: /^Revisão da Prefeitura/ }).getAttribute('aria-selected')).toBe('true')
+    const review = screen.getByRole('tabpanel', { name: 'Revisão da Prefeitura' })
+    expect((await within(review).findAllByText('Tributo fora da lista')).length).toBeGreaterThan(0)
     const before = within(review).getAllByRole('button', { name: 'Ignorar' }).length
     await user.click(within(review).getAllByRole('button', { name: 'Ignorar' })[0]!)
     await screen.findByText('Item revisado')
     expect(within(review).queryAllByRole('button', { name: 'Ignorar' }).length).toBe(before - 1)
-    await user.click(within(review).getAllByRole('button', { name: 'Fechar' }).at(-1)!)
 
-    // As taxas importadas aparecem com a etiqueta "Prefeitura".
-    expect((await screen.findAllByText('Prefeitura')).length).toBeGreaterThan(0)
+    // As taxas importadas aparecem em "Lançamentos" com o nome legível do tributo.
+    await user.click(screen.getByRole('tab', { name: 'Lançamentos' }))
+    expect((await screen.findAllByText('Licença de Operação')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Exercício 2026').length).toBeGreaterThan(0)
   }, 20000)
 })

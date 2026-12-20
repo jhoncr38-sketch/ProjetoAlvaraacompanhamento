@@ -4,7 +4,6 @@ import { useDataSource } from '@/app/data-context'
 import { useSession } from '@/app/session'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
 import { EmptyState, LoadingState } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
@@ -32,8 +31,8 @@ function ItemFacts({ item }: { item: PortalFeeItem | null }) {
   return <span className="block text-[12px] text-ink-soft">{facts.join(' · ')}</span>
 }
 
-/** Itens da Prefeitura que não entraram sozinhos: a equipe decide um por um. */
-export function FeeReviewModal({ open, onClose, companies, companyId }: { open: boolean; onClose: () => void; companies: Company[]; companyId?: string }) {
+/** Aba "Revisão da Prefeitura": itens do extrato que não entraram sozinhos; a equipe decide um por um. */
+export function FeeReviewList({ companies, companyId }: { companies: Company[]; companyId?: string }) {
   const ds = useDataSource()
   const toast = useToast()
   const invalidate = useInvalidate()
@@ -60,14 +59,8 @@ export function FeeReviewModal({ open, onClose, companies, companyId }: { open: 
   }
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      size="lg"
-      title="Revisar itens da Prefeitura"
-      description="Itens do extrato que não entraram sozinhos. Nada aqui foi pago, emitido ou enviado ao cliente."
-      footer={<Button onClick={onClose}>Fechar</Button>}
-    >
+    <div className="flex flex-col gap-2.5">
+      <p className="text-[12.5px] text-ink-soft">Itens do extrato que não entraram sozinhos. Nada aqui foi pago, emitido ou enviado ao cliente.</p>
       {isLoading ? (
         <LoadingState />
       ) : !reviews?.length ? (
@@ -116,6 +109,6 @@ export function FeeReviewModal({ open, onClose, companies, companyId }: { open: 
           })}
         </ul>
       )}
-    </Modal>
+    </div>
   )
 }
