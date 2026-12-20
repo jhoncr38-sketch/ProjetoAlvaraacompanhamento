@@ -47,8 +47,9 @@ describe('Emitir extrato da Prefeitura (robô simulado)', () => {
 
     await user.click(await screen.findByRole('button', { name: `Emitir extrato: ${name}` }, { timeout: 4000 }))
     expect(await screen.findByText('Extrato pronto', {}, { timeout: 6000 })).toBeTruthy()
-    expect(screen.getByRole('button', { name: `Abrir extrato: ${name}` })).toBeTruthy()
-    expect(screen.getByRole('button', { name: `Emitir extrato de novo: ${name}` })).toBeTruthy()
+    expect(screen.getByRole('button', { name: `Abrir extrato de hoje: ${name}` }).textContent).toContain('· hoje')
+    const update = screen.getByRole('button', { name: `Atualizar extrato: ${name}` })
+    expect(update.textContent).toBe('Atualizar extrato')
   }, 20000)
 
   it('perfil Consulta não vê o botão de pedir o extrato', async () => {

@@ -95,7 +95,7 @@ export const FEE_REVIEW_HELP: Record<FeeReviewKind, string> = {
   tributo_desconhecido: 'O extrato trouxe um tributo que não está na lista de tributos aceitos (Configurações). Ele não entra sozinho.',
   identificador_insuficiente: 'Faltou o código do lançamento, a parcela ou o exercício: não dá para saber se é o mesmo lançamento nas próximas buscas.',
   possivel_duplicidade: 'Já existe uma taxa cadastrada à mão com o mesmo vencimento e o mesmo valor. Diga se é a mesma.',
-  sumiu_do_extrato: 'A taxa não apareceu na última busca completa. Ela NÃO foi marcada como paga: confira se o cliente pagou.',
+  sumiu_do_extrato: 'A taxa não apareceu na última busca ou atualização do extrato. Ela NÃO foi marcada como paga sozinha: se o cliente pagou, clique em "Cliente pagou" (fica paga com a data de hoje).',
   valor_alterado_apos_envio: 'O valor na Prefeitura mudou depois que a guia foi enviada ao cliente. A guia enviada pode estar com o valor antigo.',
 }
 
@@ -112,7 +112,10 @@ export const FEE_REVIEW_ACTIONS: Record<FeeReviewKind, { action: FeeReviewAction
     { action: 'importar', label: 'Cadastrar como taxa manual', primary: true },
     { action: 'ignorar', label: 'Ignorar' },
   ],
-  sumiu_do_extrato: [{ action: 'ciente', label: 'Ciente', primary: true }],
+  sumiu_do_extrato: [
+    { action: 'marcar_paga', label: 'Cliente pagou', primary: true },
+    { action: 'ciente', label: 'Só ciente' },
+  ],
   valor_alterado_apos_envio: [{ action: 'ciente', label: 'Ciente', primary: true }],
 }
 

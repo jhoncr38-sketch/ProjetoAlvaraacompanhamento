@@ -671,6 +671,14 @@ const finishStatement = (job, outcome, { message = null, pdf = null, checks = nu
   robot('select public.robot_finish_statement_job($1, $2, $3, $4, null, $5, $6, $7::jsonb) as r', [
     TOKEN, job, outcome, message, pdf, pdf && 'extrato.pdf', checks && JSON.stringify(checks),
   ])
+// Robô novo: manda também a lista de débitos lida na tela do extrato.
+const finishStatementWithList = async (job, outcome, items, { complete = true, registration = REG, pdf = PDF } = {}) =>
+  (
+    await robot('select public.robot_finish_statement_job($1, $2, $3, null, null, $4, $5, $6::jsonb, $7, $8::jsonb, $9) as r', [
+      TOKEN, job, outcome, outcome === 'emitido' ? pdf : null, outcome === 'emitido' ? 'extrato.pdf' : null,
+      JSON.stringify({ ok: true, cnpj: true }), registration, JSON.stringify(items), complete,
+    ])
+  ).r
 await expectError('perfil Consulta não pede o extrato', () => as(READER, () => db.query('select public.request_portal_statement($1)', [companyId])), /não permite/)
 await expectOk('extrato: o robô sem o extrato não pega; o novo pega, guarda o PDF e nada muda nas taxas', async () => {
   const before = (await db.query('select id, status, amount::text from public.company_fees where company_id = $1 order by id', [companyId])).rows
@@ -716,6 +724,45 @@ await expectOk('extrato na fila pode ser cancelado; robô fechado no meio deixa 
   assert((await claimStatement()) === null, 'pegou outra')
   const s = await one('select status, message from public.portal_statements where id = $1', [st])
   assert(s.status === 'falhou' && /fechado/.test(s.message), JSON.stringify(s))
+})
+await expectOk('atualizar extrato: a lista lida junto concilia as taxas; o que sumiu vai para revisão e só a equipe marca "Cliente pagou"', async () => {
+  const NEW_2027 = { tax_name: 'TLFF', fiscal_year: 2027, installment: '1', entry_code: '0009901', due_date: '2027-03-10', total: 171.23, municipal_status: 'ABERTO' }
+  let st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  let j = await claimStatement()
+  let r = await finishStatementWithList(j.job_id, 'emitido', [NEW_2027])
+  assert(r.incluidas === 1 && r.completa === true, JSON.stringify(r))
+  assert((await one('select status from public.portal_statements where id = $1', [st])).status === 'emitido', 'PDF não guardado')
+  assert((await one('select result from public.portal_fee_jobs where id = $1', [j.job_id])).result.incluidas === 1, 'resultado na tarefa')
+  const fee = await one("select id, status from public.company_fees where company_id = $1 and entry_code = '0009901'", [companyId])
+  assert(fee?.status === 'a_enviar', JSON.stringify(fee))
+  // Na próxima atualização a taxa não aparece mais (o cliente pagou): vai para revisão, continua "a enviar".
+  st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  j = await claimStatement()
+  await finishStatementWithList(j.job_id, 'falhou', [])
+  assert((await one('select status from public.portal_statements where id = $1', [st])).status === 'falhou', 'status do extrato')
+  const rv = await one("select id from public.fee_reviews where fee_id = $1 and kind = 'sumiu_do_extrato' and status = 'pendente'", [fee.id])
+  assert(rv, 'sem revisão para a taxa sumida')
+  assert((await one('select status from public.company_fees where id = $1', [fee.id])).status === 'a_enviar', 'virou paga sozinha')
+  await expectErrorInline(() => as(READER, () => db.query('select public.resolve_fee_review($1, $2)', [rv.id, 'marcar_paga'])), /não permite/)
+  await as(COLAB, () => db.query('select public.resolve_fee_review($1, $2)', [rv.id, 'marcar_paga']))
+  const paid = await one('select status, paid_at from public.company_fees where id = $1', [fee.id])
+  assert(paid.status === 'paga' && paid.paid_at, JSON.stringify(paid))
+  const done = await one('select status, resolution from public.fee_reviews where id = $1', [rv.id])
+  assert(done.status === 'resolvida' && done.resolution === 'marcar_paga', JSON.stringify(done))
+  // Valor e vencimento da Prefeitura continuam travados depois da revisão.
+  await as(COLAB, () => db.query('update public.company_fees set amount = 1 where id = $1', [fee.id]))
+  assert((await one('select amount::text from public.company_fees where id = $1', [fee.id])).amount === '171.23', 'trava da Prefeitura')
+})
+await expectOk('atualizar extrato: sem inscrição conferida a lista é ignorada (o PDF fica); "Cliente pagou" só vale para taxa sumida', async () => {
+  const before = await count("select count(*) from public.company_fees where company_id = $1 and origin = 'prefeitura'", [companyId])
+  const st = (await as(COLAB, () => one('select public.request_portal_statement($1) as s', [companyId]))).s
+  const j = await claimStatement()
+  const r = await finishStatementWithList(j.job_id, 'emitido', [{ tax_name: 'TLFF', fiscal_year: 2027, installment: '2', entry_code: '0009902', due_date: '2027-04-10', total: 50 }], { registration: '' })
+  assert(JSON.stringify(r) === '{}', JSON.stringify(r))
+  assert((await one('select status from public.portal_statements where id = $1', [st])).status === 'emitido', 'PDF')
+  assert((await count("select count(*) from public.company_fees where company_id = $1 and origin = 'prefeitura'", [companyId])) === before, 'importou sem inscrição')
+  const other = await one("select id from public.fee_reviews where company_id = $1 and kind <> 'sumiu_do_extrato' and status = 'pendente' limit 1", [companyId])
+  if (other) await expectErrorInline(() => as(COLAB, () => db.query('select public.resolve_fee_review($1, $2)', [other.id, 'marcar_paga'])), /Ação inválida/)
 })
 
 await expectOk('trocar de robô descarta as senhas trancadas para o anterior; desativar também', async () => {

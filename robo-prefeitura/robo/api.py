@@ -26,6 +26,7 @@ class RobotApi:
         self.token = token
         self.client = client or httpx.Client(timeout=30)
         self._no_guides = False
+        self._no_statement_list = False
 
     def _headers(self) -> dict[str, str]:
         key = self.settings.anon_key
@@ -136,16 +137,30 @@ class RobotApi:
         pdf_base64: str | None = None,
         file_name: str | None = None,
         checks: dict | None = None,
+        registration: str | None = None,
+        items: list[dict] | None = None,
+        complete: bool | None = None,
     ) -> dict:
-        return self._with_token(
-            "robot_finish_statement_job",
-            {
-                "p_job_id": job_id,
-                "p_outcome": outcome,
-                "p_message": message,
-                "p_failed_step": failed_step,
-                "p_pdf_base64": pdf_base64,
-                "p_file_name": file_name,
-                "p_checks": checks,
-            },
-        )
+        """Fim do extrato. Com a lista de débitos lida na tela, o sistema também atualiza as taxas.
+
+        Banco ainda sem essa atualização (função sem p_items): manda só o PDF, como antes, em vez de perder o extrato."""
+        payload = {
+            "p_job_id": job_id,
+            "p_outcome": outcome,
+            "p_message": message,
+            "p_failed_step": failed_step,
+            "p_pdf_base64": pdf_base64,
+            "p_file_name": file_name,
+            "p_checks": checks,
+        }
+        if items is None or self._no_statement_list:
+            return self._with_token("robot_finish_statement_job", payload)
+        try:
+            return self._with_token(
+                "robot_finish_statement_job", {**payload, "p_registration": registration, "p_items": items, "p_complete": complete}
+            )
+        except ApiError as exc:
+            if exc.code != "PGRST202":  # PostgREST: função com esses parâmetros não existe
+                raise
+            self._no_statement_list = True
+            return self._with_token("robot_finish_statement_job", payload)

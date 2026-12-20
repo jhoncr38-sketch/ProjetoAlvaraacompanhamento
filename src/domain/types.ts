@@ -437,7 +437,7 @@ export interface PortalStatement {
 
 export type FeeReviewKind = 'tributo_desconhecido' | 'identificador_insuficiente' | 'possivel_duplicidade' | 'sumiu_do_extrato' | 'valor_alterado_apos_envio'
 export type FeeReviewStatus = 'pendente' | 'resolvida' | 'descartada'
-export type FeeReviewAction = 'mesma_taxa' | 'taxa_nova' | 'importar' | 'ignorar' | 'ciente'
+export type FeeReviewAction = 'mesma_taxa' | 'taxa_nova' | 'importar' | 'ignorar' | 'ciente' | 'marcar_paga'
 
 export interface FeeReview {
   id: UUID

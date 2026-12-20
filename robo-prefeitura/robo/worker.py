@@ -216,6 +216,9 @@ def process_statement_job(api: RobotApi, creds: RobotCredentials, data: dict, st
             pdf_base64=base64.b64encode(result.pdf).decode("ascii") if result.pdf else None,
             file_name=result.file_name,
             checks=result.checks,
+            registration=result.registration,
+            items=result.items,
+            complete=result.complete,
         )
         if result.outcome != "emitido":
             log.info("  · %s%s", result.outcome, f": {result.message}" if result.message else "")

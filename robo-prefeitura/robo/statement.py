@@ -1,8 +1,9 @@
 """Extrato oficial da Prefeitura: o PDF do botão "Extrato Débito" do Portal THE 4.
 
 Numa sessão nova e anônima (como a busca): entra com a senha da empresa, confere o cadastro, abre "Extrato/Guia",
-confere o CNPJ no cabeçalho e clica UMA vez em "Extrato Débito", sem marcar nenhuma linha. O PDF que o portal
-devolver vai para o sistema. O extrato só mostra os débitos: não emite guia, não paga e não muda nada no portal.
+confere o CNPJ no cabeçalho, lê a lista de débitos da tela (a mesma leitura da busca, para o sistema atualizar as
+taxas) e clica UMA vez em "Extrato Débito", sem marcar nenhuma linha. O PDF que o portal devolver vai para o
+sistema. O extrato só mostra os débitos: não emite guia, não paga e não muda nada no portal.
 """
 
 from __future__ import annotations
@@ -20,10 +21,11 @@ from playwright.sync_api import Locator, Playwright
 from . import parse
 from .config import Settings
 from .guide import ERROR_GRACE_MS, PdfCatcher, today_in_teresina
-from .portal import Job, NeedsIntervention, Portal, run_flow
+from .portal import Job, NeedsIntervention, Portal, PortalError, run_flow
 
 log = logging.getLogger("robo")
 
+STEP_READ_DEBTS = "Conferindo as taxas do extrato"
 STEP_STATEMENT = "Emitindo o extrato (Extrato Débito)"
 STEP_SAVE_STATEMENT = "Guardando o PDF do extrato"
 
@@ -58,6 +60,10 @@ class StatementResult:
     file_name: str | None = None
     checks: dict | None = None
     failed_step: str | None = None
+    # Lista de débitos lida na tela antes do clique (None = não deu para ler: só o PDF vai para o sistema).
+    registration: str | None = None
+    items: list[dict] | None = None
+    complete: bool | None = None
 
 
 def statement_button(portal: Portal) -> Locator:
@@ -151,6 +157,33 @@ def emit_statement(portal: Portal, job: Job, registration: str, wait_ms: int = P
             pass
 
 
+def read_debts(portal: Portal) -> tuple[list[dict] | None, bool | None]:
+    """Lê os débitos da tela do extrato (todas as páginas), para o sistema atualizar as taxas.
+
+    Só leitura: não marca linha nem muda filtro. Se a leitura falhar, o extrato sai mesmo assim (sem a lista).
+    Lista com mais de uma página: volta para a primeira antes do clique, como o portal abriu."""
+    try:
+        items, complete, pages = portal._read_pages()
+    except (PortalError, PwError) as exc:
+        log.warning("  · não consegui ler a lista de débitos (%s): o extrato segue sem atualizar as taxas", getattr(exc, "message", exc.__class__.__name__))
+        return None, None
+    log.info("  · %s débito(s) lido(s) na tela (%s página(s))%s", len(items), pages, "" if complete else ", lista incompleta")
+    if pages > 1:
+        _back_to_first_page(portal)
+    return items, complete
+
+
+def _back_to_first_page(portal: Portal) -> None:
+    """Depois de ler várias páginas, volta a lista para a primeira (melhor esforço: o extrato não depende disso)."""
+    try:
+        first = portal.first_visible(portal.page.locator(".ui-paginator-first:not(.ui-state-disabled)"))
+        if first is not None:
+            first.click()
+            portal.wait_processing()
+    except PwError:
+        pass
+
+
 def run_statement(
     pw: Playwright,
     settings: Settings,
@@ -175,8 +208,11 @@ def run_statement(
         # Espera a lista carregar (com débitos ou vazia) antes do clique.
         if portal.wait_any({"tabela": lambda: portal._debts_table() is not None, "vazio": lambda: portal.shows(ex["vazio"])}) is None:
             portal.fail("Não encontrei a lista de débitos (o portal pode ter mudado).")
+        portal.go(STEP_READ_DEBTS)
+        items, complete = read_debts(portal)
         portal.go(STEP_STATEMENT)  # último ponto em que um "Cancelar" ainda vale
         result = emit_statement(portal, job.job, registration, wait_ms)
+        result.registration, result.items, result.complete = registration or job.job.registration, items, complete
         if result.outcome == "emitido":
             log.info("  ✓ extrato recebido (%s KB, conferido: %s)", len(result.pdf or b"") // 1024, "sim" if (result.checks or {}).get("ok") else "não")
         return result
@@ -185,12 +221,14 @@ def run_statement(
 
 
 __all__ = [
+    "STEP_READ_DEBTS",
     "STEP_SAVE_STATEMENT",
     "STEP_STATEMENT",
     "StatementJob",
     "StatementResult",
     "check_statement_pdf",
     "emit_statement",
+    "read_debts",
     "run_statement",
     "safe_statement_name",
 ]

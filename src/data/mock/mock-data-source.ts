@@ -506,7 +506,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
   }
 
   // --- Extrato oficial (demonstração): o robô simulado "clica" em Extrato Débito e devolve um PDF fictício ----
-  const STATEMENT_STEPS = [...ROBOT_STEPS.slice(0, 4), 'Emitindo o extrato (Extrato Débito)'] as const
+  const STATEMENT_STEPS = [...ROBOT_STEPS.slice(0, 4), 'Conferindo as taxas do extrato', 'Emitindo o extrato (Extrato Débito)'] as const
 
   function finishStatement(job: PortalFeeJob, statement: PortalStatement, status: PortalStatement['status'], message: string | null, jobStatus: PortalFeeJob['status']) {
     Object.assign(statement, { status, message, updatedAt: nowISO() })
@@ -533,8 +533,12 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
       }
     }
     const current = db.portalJobs.find((j) => j.id === jobId)!
+    const registration =
+      statement.municipalRegistration || company!.municipalRegistration || demoRegistration(Number.parseInt(company!.cnpj.slice(0, 6), 36) % 997)
+    // Como o robô: a lista de débitos da tela também atualiza as taxas (o que sumiu vai para a revisão).
+    current.result = applyPortalImport(current, registration, demoPortalExtract(company!, today()), true)
+    current.municipalRegistration = normalizeRegistration(registration)
     const open = db.fees.filter((f) => f.companyId === statement.companyId && f.origin === 'prefeitura' && f.status !== 'paga')
-    const registration = statement.municipalRegistration || company!.municipalRegistration
     const pdf = demoGuidePdf([
       'DEMONSTRACAO - NAO E UM EXTRATO DE VERDADE',
       'EXTRATO DE DEBITOS',
@@ -1184,6 +1188,13 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
           audit({ action: 'insert', tableName: 'company_fees', recordId: fee.id, companyId: fee.companyId, oldValues: null, newValues: { descricao: fee.description, valor: fee.amount } })
         } else if ((review.kind === 'tributo_desconhecido' || review.kind === 'identificador_insuficiente') && action === 'ignorar') {
           status = 'descartada'
+        } else if (review.kind === 'sumiu_do_extrato' && action === 'marcar_paga') {
+          const fee = db.fees.find((f) => f.id === review.feeId)
+          if (fee && fee.status !== 'paga') {
+            const day = today()
+            Object.assign(fee, { status: 'paga', paidAt: fee.sentAt && fee.sentAt > day ? fee.sentAt : day, updatedAt: nowISO() })
+            audit({ action: 'update', tableName: 'company_fees', recordId: fee.id, companyId: fee.companyId, oldValues: null, newValues: { situacao: 'paga', pago_em: fee.paidAt } })
+          }
         } else if ((review.kind === 'sumiu_do_extrato' || review.kind === 'valor_alterado_apos_envio') && action === 'ciente') {
           // só registra que a equipe viu
         } else {

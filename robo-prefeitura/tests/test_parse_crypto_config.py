@@ -93,3 +93,26 @@ def test_robo_novo_com_banco_sem_guias_continua_buscando():
     assert api.claim() == {"job_id": "j1", "kind": "consulta"}
     assert api.claim()["job_id"] == "j1"
     assert ["p_kinds" in c for c in calls] == [True, False, False]  # tenta uma vez; depois só o pedido antigo
+
+
+def test_robo_novo_com_banco_sem_a_lista_do_extrato_ainda_entrega_o_pdf():
+    import httpx
+
+    from robo.api import RobotApi
+    from robo.config import Settings
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read().decode()
+        calls.append(body)
+        if "p_items" in body:
+            return httpx.Response(404, json={"code": "PGRST202", "message": "Could not find the function"})
+        return httpx.Response(200, json={})
+
+    api = RobotApi(Settings(supabase_url="https://teste.supabase.co", anon_key="sb_publishable_x"), token="t",
+                   client=httpx.Client(transport=httpx.MockTransport(handler)))
+    api.finish_statement("j1", "emitido", pdf_base64="JVBERi0=", items=[{"entry_code": "1"}], complete=True, registration="1")
+    api.finish_statement("j2", "emitido", pdf_base64="JVBERi0=", items=[], complete=True, registration="1")
+    assert ["p_items" in c for c in calls] == [True, False, False]  # tenta uma vez; depois só o PDF, como antes
+    assert all("JVBERi0=" in c for c in calls)

@@ -50,7 +50,7 @@ export function FeeReviewList({ companies, companyId }: { companies: Company[]; 
     try {
       await ds.portal.resolveReview(review.id, action)
       await invalidate.portal()
-      toast.success('Item revisado')
+      toast.success(action === 'marcar_paga' ? 'Taxa marcada como paga' : 'Item revisado', action === 'marcar_paga' ? 'Data de hoje. Para mudar a data, use "Editar taxa".' : undefined)
     } catch (e) {
       toast.error('Não foi possível revisar', errorMessage(e))
     } finally {

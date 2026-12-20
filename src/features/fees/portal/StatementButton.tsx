@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import type { DataSource } from '@/data/types'
+import { todayISO } from '@/domain/dates'
 import { formatDateTime } from '@/domain/format'
 import { searchBlockReason } from '@/domain/portal-fees'
 import type { PortalAccessStatus, PortalStatement } from '@/domain/types'
@@ -27,9 +28,18 @@ export async function openStatementPdf(ds: DataSource, statementId: string) {
 const OUTLINE = 'border-primary-line bg-white text-primary hover:bg-primary-soft'
 const ICON_BTN = 'rounded-lg p-1.5 text-ink-soft hover:bg-[#eef3f9] hover:text-ink disabled:opacity-50'
 
+/** Dia (local) em que o extrato saiu: "hoje" ou "19/12". */
+function statementDay(s: PortalStatement): { label: string; today: boolean } {
+  const day = todayISO(new Date(s.emittedAt ?? s.createdAt))
+  if (day === todayISO()) return { label: 'hoje', today: true }
+  const [, m, d] = day.split('-')
+  return { label: `${d}/${m}`, today: false }
+}
+
 /**
  * Botão "Emitir extrato" da empresa: pede ao robô o PDF do "Extrato Débito" do portal da Prefeitura.
- * Enquanto o robô trabalha, mostra "Emitindo extrato…"; depois, "Abrir extrato" (e "Emitir de novo").
+ * Enquanto o robô trabalha, mostra "Emitindo extrato…"; depois, "Abrir extrato · data" e "Atualizar extrato".
+ * Atualizar também confere as taxas no portal: o que sumiu (o cliente pode ter pago) vai para a revisão.
  * Empresa sem senha da Prefeitura (e sem extrato guardado) não mostra nada.
  */
 export function StatementButton({
@@ -60,7 +70,9 @@ export function StatementButton({
     const before = previous.current
     previous.current = latest ? { id: latest.id, status: latest.status } : null
     if (!latest || !before || before.id !== latest.id || before.status !== 'emitindo' || latest.status === 'emitindo') return
-    if (latest.status === 'emitido' || latest.status === 'conferir') toast.success('Extrato pronto', `${companyName}: clique em "Abrir extrato".`)
+    if (latest.status === 'emitido' || latest.status === 'conferir') {
+      toast.success('Extrato pronto', `${companyName}: clique em "Abrir extrato". As taxas também foram conferidas; o que sumiu do portal vai para a Revisão.`)
+    }
     else if (latest.status === 'falhou') toast.error('O extrato não saiu', latest.message ?? undefined)
   }, [latest, companyName, toast])
 
@@ -69,6 +81,7 @@ export function StatementButton({
   if (!canWrite && !lastFile) return null
 
   const working = latest?.status === 'emitindo'
+  const day = lastFile ? statementDay(lastFile) : null
   const failedAfter = latest?.status === 'falhou' && (!lastFile || latest.createdAt > lastFile.createdAt) ? latest : null
 
   async function request() {
@@ -76,7 +89,8 @@ export function StatementButton({
     try {
       await ds.portal.requestStatement(companyId)
       await invalidate.portal()
-      toast.info('Extrato pedido ao robô', 'O robô entra no portal da Prefeitura e traz o PDF do Extrato Débito.')
+      if (lastFile) toast.info('Atualizando o extrato', 'O robô traz o extrato de hoje e confere as taxas da empresa no portal.')
+      else toast.info('Extrato pedido ao robô', 'O robô entra no portal da Prefeitura e traz o PDF do Extrato Débito.')
     } catch (e) {
       toast.error('Não foi possível pedir o extrato', errorMessage(e))
     } finally {
@@ -144,16 +158,28 @@ export function StatementButton({
             title={
               lastFile.status === 'conferir'
                 ? 'O robô não achou o CNPJ nem a inscrição no PDF: confira antes de usar.'
-                : `Extrato emitido em ${formatDateTime(lastFile.emittedAt ?? lastFile.createdAt)}`
+                : day!.today
+                  ? `Extrato emitido em ${formatDateTime(lastFile.emittedAt ?? lastFile.createdAt)}`
+                  : `Extrato de ${formatDateTime(lastFile.emittedAt ?? lastFile.createdAt)}. Pode estar desatualizado: clique em "Atualizar extrato".`
             }
-            aria-label={`Abrir extrato: ${companyName}`}
+            aria-label={`Abrir extrato de ${day!.label}: ${companyName}`}
           >
             Abrir extrato
+            <span className={cn('font-normal', day!.today ? 'text-ink-soft' : 'font-semibold text-warn-ink')}>· {day!.label}</span>
           </Button>
           {canWrite && !blocked && (
-            <button type="button" onClick={request} disabled={busy} className={ICON_BTN} aria-label={`Emitir extrato de novo: ${companyName}`} title="Emitir de novo (valores do dia)">
-              <RefreshCw className="size-4" />
-            </button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className={OUTLINE}
+              icon={<RefreshCw className="size-4" />}
+              onClick={request}
+              loading={busy}
+              title="O robô traz o extrato de hoje e confere as taxas: o que o cliente já pagou some do portal e vai para a Revisão."
+              aria-label={`Atualizar extrato: ${companyName}`}
+            >
+              Atualizar extrato
+            </Button>
           )}
         </>
       ) : (

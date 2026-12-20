@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useDataSource } from '@/app/data-context'
 import type { AlertFilter, ConsultationFilter } from '@/data/types'
-import type { PortalFeeJob } from '@/domain/types'
+import type { PortalFeeJob, PortalStatement } from '@/domain/types'
 import { todayISO } from '@/domain/dates'
 import { buildCompanyOverviews } from '@/domain/monitoring'
 import { isJobActive } from '@/domain/portal-fees'
@@ -117,12 +117,24 @@ export function usePortalGuides(filter: { companyId?: string } = {}, enabled = t
   })
 }
 
-/** Extratos oficiais da Prefeitura; enquanto o robô trabalha num deles, atualiza a cada 1,5 s. */
+/**
+ * Extratos oficiais da Prefeitura; enquanto o robô trabalha num deles, atualiza a cada 1,5 s.
+ * Ao terminar, recarrega as taxas e a revisão: o extrato também confere as taxas no portal.
+ */
 export function usePortalStatements(filter: { companyId?: string } = {}, enabled = true) {
   const ds = useDataSource()
+  const client = useQueryClient()
   return useQuery({
     queryKey: qk.portalStatements(filter),
-    queryFn: () => ds.portal.listStatements(filter),
+    queryFn: async () => {
+      const previous = client.getQueryData<PortalStatement[]>(qk.portalStatements(filter))
+      const statements = await ds.portal.listStatements(filter)
+      const before = new Map((previous ?? []).map((s) => [s.id, s.status]))
+      if (statements.some((s) => before.get(s.id) === 'emitindo' && s.status !== 'emitindo')) {
+        for (const queryKey of [['fees'], ['portal', 'reviews'], ['portal', 'jobs'], ['audit']]) void client.invalidateQueries({ queryKey })
+      }
+      return statements
+    },
     enabled,
     refetchInterval: (query) => (query.state.data?.some((s) => s.status === 'emitindo') ? 1500 : false),
   })

@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 from robo.config import Settings
 from robo.portal import STEP_CADASTRO, STEP_EXTRATO, STEP_LOGIN, STEP_OPEN, Cancelled, Job, NeedsIntervention
-from robo.statement import STEP_STATEMENT, StatementJob, check_statement_pdf, run_statement, safe_statement_name
+from robo.statement import STEP_READ_DEBTS, STEP_STATEMENT, StatementJob, check_statement_pdf, run_statement, safe_statement_name
 from tests.mock_portal import LOGIN, Cadastro, MockPortal, Row, make_pdf
 
 CNPJ = "11222333000181"
@@ -59,11 +59,31 @@ def run(pw, mock: MockPortal, job: StatementJob | None = None, report=None, wait
 def test_extrato_clica_uma_vez_sem_marcar_nada_e_guarda_o_pdf(pw):
     mock = portal()
     result, steps = run(pw, mock)
-    assert steps == [STEP_OPEN, STEP_LOGIN, STEP_CADASTRO, STEP_EXTRATO, STEP_STATEMENT]
+    assert steps == [STEP_OPEN, STEP_LOGIN, STEP_CADASTRO, STEP_EXTRATO, STEP_READ_DEBTS, STEP_STATEMENT]
     assert result.outcome == "emitido"
     assert result.pdf.startswith(b"%PDF-") and result.file_name == "extratoDebito.pdf"
     assert result.checks["ok"] is True and result.checks["cnpj"] and result.checks["inscricao"]
     assert mock.extrato_debito == 1 and mock.emissions == []  # nunca "Emitir Guia"
+    # A lista da tela vai junto, para o sistema atualizar as taxas (o que sumiu = talvez pago).
+    assert result.registration == "0012345" and result.complete is True
+    assert sorted((i["entry_code"], i["total"]) for i in result.items) == [("0004471", "601.50"), ("0009102", "148.81")]
+
+
+def test_extrato_le_todas_as_paginas_e_clica_uma_vez(pw):
+    mock = portal(page_size=1)
+    result, _ = run(pw, mock)
+    assert result.outcome == "emitido" and result.complete is True and len(result.items) == 2
+    assert mock.extrato_debito == 1
+
+
+def test_extrato_sem_debitos_manda_lista_vazia_completa(pw):
+    result, _ = run(pw, portal(rows=[]))
+    assert result.outcome == "emitido" and result.items == [] and result.complete is True
+
+
+def test_falha_do_portal_ainda_leva_a_lista_lida(pw):
+    result, _ = run(pw, portal(statement_mode="toast"))
+    assert result.outcome == "falhou" and len(result.items) == 2
 
 
 def test_extrato_ignora_o_filtro_de_exercicio_da_tarefa():

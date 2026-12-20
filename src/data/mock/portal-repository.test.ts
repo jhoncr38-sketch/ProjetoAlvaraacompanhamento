@@ -229,9 +229,9 @@ describe('extrato oficial da Prefeitura (demonstração, robô simulado)', () =>
     return (await ds.portal.listStatements()).find((s) => s.id === id)!
   }
 
-  it('pede o extrato, o robô devolve o PDF e as taxas não mudam', async () => {
+  it('pede o extrato, o robô devolve o PDF e também confere as taxas (sem duplicar)', async () => {
     const [companyId] = await readyCompanies()
-    const before = JSON.stringify(await ds.fees.list({ companyId: companyId! }))
+    const portalFees = async () => (await ds.fees.list({ companyId: companyId! })).filter((f) => f.origin === 'prefeitura')
     const id = await ds.portal.requestStatement(companyId!)
     await expect(ds.portal.requestStatement(companyId!)).rejects.toThrow(/já está trabalhando/)
     const statement = await waitStatement(id)
@@ -239,9 +239,32 @@ describe('extrato oficial da Prefeitura (demonstração, robô simulado)', () =>
     expect(statement.fileName).toMatch(/^extrato-prefeitura-.*\.pdf$/)
     const file = await ds.portal.getStatementFile(id)
     expect(atob(file.contentBase64).startsWith('%PDF-')).toBe(true)
-    expect(JSON.stringify(await ds.fees.list({ companyId: companyId! }))).toBe(before)
     const job = (await ds.portal.listJobs({ companyId: companyId! })).find((j) => j.statementId === id)
     expect(job).toMatchObject({ kind: 'extrato', status: 'concluida' })
+    expect(job?.result).toMatchObject({ complete: true, read: 5 })
+    const first = await portalFees()
+    expect(first.length).toBeGreaterThan(0)
+    await waitStatement(await ds.portal.requestStatement(companyId!))
+    expect((await portalFees()).length).toBe(first.length)
+  })
+
+  it('atualizar depois que o cliente pagou: a taxa sumida vai para a revisão e "Cliente pagou" marca paga com a data de hoje', async () => {
+    let now = TODAY
+    const local = createMockDataSource({ latencyMs: 0, storage: null, today: () => now, robotStepMs: 1 })
+    const companyId = (await local.portal.listAccess()).find((a) => a.status === 'pronta')!.companyId
+    const wait = async (id: string) =>
+      vi.waitFor(async () => expect((await local.portal.listStatements()).find((s) => s.id === id)?.status).toBe('emitido'), { timeout: 4000, interval: 20 })
+    await wait(await local.portal.requestStatement(companyId))
+    const fees2026 = (await local.fees.list({ companyId })).filter((f) => f.origin === 'prefeitura' && f.fiscalYear === 2026)
+    expect(fees2026.length).toBeGreaterThan(0)
+    now = '2027-01-05' // os débitos de 2026 não aparecem mais no portal
+    await wait(await local.portal.requestStatement(companyId))
+    const reviews = (await local.portal.listReviews({ companyId, status: 'pendente' })).filter((r) => r.kind === 'sumiu_do_extrato')
+    expect(reviews.map((r) => r.feeId)).toEqual(expect.arrayContaining(fees2026.map((f) => f.id)))
+    expect((await local.fees.list({ companyId })).filter((f) => f.origin === 'prefeitura' && f.status === 'paga')).toEqual([])
+    await local.portal.resolveReview(reviews[0]!.id, 'marcar_paga')
+    const paid = (await local.fees.list({ companyId })).find((f) => f.id === reviews[0]!.feeId)
+    expect(paid).toMatchObject({ status: 'paga', paidAt: '2027-01-05' })
   })
 
   it('empresa sem senha não pede; perfil Consulta não pede; extrato na fila pode ser cancelado', async () => {
