@@ -3,7 +3,7 @@ import type { AlertDraft } from '@/domain/alert-rules'
 import { normalizeCnae } from '@/domain/format'
 import type { UserProfile } from '@/domain/types'
 import { AppError } from '../errors'
-import type { CompanyInput, DataSource, DocumentInput, FeeInput } from '../types'
+import type { CompanyHistoryCounts, CompanyInput, DataSource, DocumentInput, FeeInput } from '../types'
 import { createSupabaseBrowserClient } from './client'
 import { run, runOne, selectAll } from './helpers'
 import {
@@ -45,6 +45,21 @@ export { mapError } from './helpers'
 
 const BUCKET = 'license-documents'
 const FEE_BUCKET = 'fee-documents'
+
+function toHistoryCounts(value: unknown): CompanyHistoryCounts {
+  const c = (value ?? {}) as Record<string, unknown>
+  const n = (k: string) => Number(c[k] ?? 0) || 0
+  return {
+    licenses: n('licencas'),
+    consultations: n('consultas'),
+    documents: n('documentos'),
+    alerts: n('alertas'),
+    fees: n('taxas'),
+    guides: n('guias'),
+    statements: n('extratos'),
+    simulations: n('simulacoes'),
+  }
+}
 
 function safeFileName(name: string) {
   return name
@@ -299,9 +314,22 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
         await run(sb.rpc('update_company', { p_id: id, p_company: fromCompany(input), ...cnaeArgs(input) }).single())
         return toCompany(await runOne(sb.from('companies').select(COMPANY_SELECT).eq('id', id).single()))
       },
-      async remove(id) {
-        const rows = await run(sb.from('companies').delete().eq('id', id).select('id'))
-        if (!rows?.length) throw new AppError('FORBIDDEN', 'Seu perfil de acesso não permite excluir empresas.')
+      async historyCounts(id) {
+        const c = await run(sb.rpc('company_history_counts', { p_company_id: id }))
+        return toHistoryCounts(c)
+      },
+      async remove(id, confirmation) {
+        const out = await run(sb.rpc('purge_company', { p_company_id: id, p_confirmation: confirmation }))
+        // Os registros já saíram do banco; os arquivos são apagados do Storage em seguida (se falhar, ficam órfãos,
+        // sem nenhum registro apontando para eles — não impede a exclusão).
+        const files = (out as { arquivos?: Record<string, unknown> } | null)?.arquivos ?? {}
+        for (const bucket of [BUCKET, FEE_BUCKET]) {
+          const paths = Array.isArray(files[bucket]) ? (files[bucket] as unknown[]).filter((p): p is string => typeof p === 'string' && p !== '') : []
+          for (let i = 0; i < paths.length; i += 100) {
+            const { error } = await sb.storage.from(bucket).remove(paths.slice(i, i + 100))
+            if (error) console.warn(`Arquivos da empresa excluída não apagados (${bucket}):`, error.message)
+          }
+        }
       },
     },
 

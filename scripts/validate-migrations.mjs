@@ -1166,5 +1166,30 @@ await expectError(
   /row-level security/,
 )
 
+console.log('\nExcluir empresa com histórico')
+await expectError('colaborador não vê o resumo do histórico', () => as(COLAB, () => db.query('select public.company_history_counts($1)', [companyId])), /administrador/)
+await expectError('colaborador não exclui empresa com histórico', () => as(COLAB, () => db.query("select public.purge_company($1, 'EXCLUIR')", [companyId])), /administrador/)
+await expectError('administrador precisa digitar EXCLUIR', () => as(ADMIN, () => db.query("select public.purge_company($1, 'sim')", [companyId])), /digite EXCLUIR/)
+await expectError('fora da exclusão, a consulta continua imutável', () => db.exec(`delete from public.license_consultations where id = '${C1}'`), /Histórico imutável/)
+await expectOk('administrador exclui a empresa e todo o histórico dela, com uma linha de resumo na auditoria', async () => {
+  const resumo = (await as(ADMIN, () => one('select public.company_history_counts($1) as c', [companyId]))).c
+  assert(resumo.consultas >= 2 && resumo.taxas >= 1 && resumo.simulacoes >= 1 && resumo.alertas >= 1, JSON.stringify(resumo))
+  const auditBefore = await count('select count(*) from public.audit_logs')
+  const out = (await as(ADMIN, () => one("select public.purge_company($1, ' excluir ') as r", [companyId]))).r
+  assert(out.apagados.consultas === resumo.consultas, JSON.stringify(out))
+  assert(Array.isArray(out.arquivos['license-documents']) && Array.isArray(out.arquivos['fee-documents']), JSON.stringify(out.arquivos))
+  for (const table of ['companies', 'company_licenses', 'license_consultations', 'license_changes', 'license_documents', 'alerts', 'company_fees', 'simulation_runs', 'simulation_applications', 'company_portal_access', 'portal_fee_jobs', 'fee_reviews', 'portal_guides', 'portal_statements']) {
+    const column = table === 'companies' ? 'id' : 'company_id'
+    assert((await count(`select count(*) from public.${table} where ${column} = $1`, [companyId])) === 0, `sobrou em ${table}`)
+  }
+  assert((await count('select count(*) from public.simulation_results where run_id = $1', [runId])) === 0, 'sobrou resultado de simulação')
+  assert((await count('select count(*) from public.audit_logs')) === auditBefore + 1, 'auditoria deveria ganhar só a linha de resumo')
+  const log = await one("select * from public.audit_logs where action = 'empresa_excluida_com_historico'")
+  assert(log.user_id === ADMIN && log.old_values.cnpj === '11222333000181' && log.old_values.apagados.consultas === resumo.consultas, JSON.stringify(log))
+  assert((await one("select current_setting('app.company_purge', true) as v")).v !== 'on', 'trava ficou ligada')
+})
+await expectError('a auditoria continua sem poder ser apagada', () => db.exec("delete from public.audit_logs where action = 'empresa_excluida_com_historico'"), /Histórico imutável/)
+await expectError('empresa já excluída: avisa que não existe', () => as(ADMIN, () => db.query("select public.purge_company($1, 'EXCLUIR')", [companyId])), /não encontrada/)
+
 console.log(failures ? `\n${failures} falha(s).` : '\nTudo certo.')
 process.exit(failures ? 1 : 0)

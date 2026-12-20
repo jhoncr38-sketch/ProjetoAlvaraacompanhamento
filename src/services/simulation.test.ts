@@ -218,7 +218,14 @@ describe('simulação vinculada a empresa', () => {
     expect(stored?.applications).toHaveLength(1)
     expect(stored?.applications[0]?.changes).toHaveLength(changes.length)
     expect((await ds.simulation.listRuns({ companyId: company.id })).map((r) => r.id)).toEqual([run.id])
-    await expect(ds.companies.remove(company.id)).rejects.toMatchObject({ code: 'CONFLICT' })
+
+    // Exclusão definitiva (só administrador, digitando EXCLUIR) leva junto as simulações feitas para a empresa.
+    await expect(ds.companies.remove(company.id, 'sim')).rejects.toMatchObject({ code: 'VALIDATION' })
+    expect((await ds.companies.historyCounts(company.id)).simulations).toBe(1)
+    await ds.companies.remove(company.id, 'EXCLUIR')
+    expect(await ds.companies.get(company.id)).toBeNull()
+    expect(await ds.simulation.listRuns({ companyId: company.id })).toHaveLength(0)
+    expect(await ds.simulation.getRun(run.id)).toBeNull()
   })
 })
 

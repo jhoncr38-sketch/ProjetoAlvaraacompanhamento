@@ -15,7 +15,7 @@ const PERMISSIONS: [string, boolean, boolean, boolean, boolean][] = [
   ['Ver empresas, licenças e histórico', true, true, true, true],
   ['Cadastrar e editar empresas e licenças', true, true, true, false],
   ['Registrar consultas, anexar documentos, tratar alertas', true, true, true, false],
-  ['Excluir empresa sem histórico', true, false, false, false],
+  ['Excluir empresa (com todo o histórico)', true, false, false, false],
   ['Configurações, catálogo, integrações e usuários', true, false, false, false],
   ['Ver auditoria', true, true, false, false],
 ]

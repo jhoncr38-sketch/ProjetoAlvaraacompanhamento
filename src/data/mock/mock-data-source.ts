@@ -12,6 +12,7 @@ import { STATEMENT_STATUS_LABEL } from '@/domain/portal-statements'
 import { AppError } from '../errors'
 import type {
   AlertFilter,
+  CompanyHistoryCounts,
   CompanyInput,
   CompanyLicenseInput,
   ConsultationBundle,
@@ -161,6 +162,20 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     const company = db.companies.find((c) => c.id === id)
     if (!company) throw new AppError('NOT_FOUND', 'Empresa não encontrada.')
     return company
+  }
+
+  function companyHistoryCounts(id: string): CompanyHistoryCounts {
+    const n = (rows: { companyId: string | null }[]) => rows.filter((r) => r.companyId === id).length
+    return {
+      licenses: n(db.licenses),
+      consultations: n(db.consultations),
+      documents: n(db.documents),
+      alerts: n(db.alerts),
+      fees: n(db.fees),
+      guides: n(db.portalGuides),
+      statements: n(db.portalStatements),
+      simulations: n(db.simulationRuns),
+    }
   }
 
   function findLicense(id: string): CompanyLicense {
@@ -776,22 +791,47 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         persist()
         return clone(company)
       },
-      async remove(id) {
+      async historyCounts(id) {
         await wait()
         authorize('company:delete')
+        findCompany(id)
+        return companyHistoryCounts(id)
+      },
+      async remove(id, confirmation) {
+        await wait()
+        authorize('company:delete')
+        if (confirmation.trim().toUpperCase() !== 'EXCLUIR') throw new AppError('VALIDATION', 'Para confirmar, digite EXCLUIR.')
         const company = findCompany(id)
-        const hasHistory =
-          db.consultations.some((c) => c.companyId === id) ||
-          db.documents.some((d) => d.companyId === id) ||
-          db.fees.some((f) => f.companyId === id) ||
-          db.alerts.some((a) => a.companyId === id) ||
-          db.simulationRuns.some((r) => r.companyId === id)
-        if (hasHistory) {
-          throw new AppError('CONFLICT', 'A empresa possui histórico e não pode ser excluída. Altere o status para Inativa.')
-        }
+        const counts = companyHistoryCounts(id)
+        const mine = <T extends { companyId: string | null }>(rows: T[]) => rows.filter((r) => r.companyId !== id)
+        const alertIds = new Set(db.alerts.filter((a) => a.companyId === id).map((a) => a.id))
+        const runIds = new Set(db.simulationRuns.filter((r) => r.companyId === id).map((r) => r.id))
+        for (const g of db.portalGuides) if (g.companyId === id) delete db.portalGuideFiles[g.id]
+        for (const s of db.portalStatements) if (s.companyId === id) delete db.portalStatementFiles[s.id]
+        db.notificationLogs = db.notificationLogs.filter((n) => !n.alertId || !alertIds.has(n.alertId))
+        db.alerts = mine(db.alerts)
+        db.documents = mine(db.documents)
+        db.changes = mine(db.changes)
+        db.consultations = mine(db.consultations)
+        db.simulationApplications = db.simulationApplications.filter((a) => a.companyId !== id && !runIds.has(a.runId))
+        db.simulationRuns = db.simulationRuns.filter((r) => !runIds.has(r.id))
+        db.fees = mine(db.fees)
+        db.feeReviews = mine(db.feeReviews)
+        db.portalGuides = mine(db.portalGuides)
+        db.portalStatements = mine(db.portalStatements)
+        db.portalJobs = mine(db.portalJobs)
+        db.portalAccess = mine(db.portalAccess)
+        db.demoPortalCaptcha = db.demoPortalCaptcha.filter((c) => c !== id)
+        db.licenses = mine(db.licenses)
         db.companies = db.companies.filter((c) => c.id !== id)
-        db.licenses = db.licenses.filter((l) => l.companyId !== id)
-        audit({ action: 'empresa_excluida', tableName: 'companies', recordId: id, companyId: null, oldValues: { razao_social: company.legalName, cnpj: company.cnpj }, newValues: null })
+        audit({
+          action: 'empresa_excluida_com_historico',
+          tableName: 'companies',
+          recordId: id,
+          companyId: id,
+          oldValues: { razao_social: company.legalName, cnpj: company.cnpj, apagados: counts },
+          newValues: null,
+        })
         persist()
       },
     },

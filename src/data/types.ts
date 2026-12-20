@@ -177,8 +177,24 @@ export interface CompanyRepository {
   get(id: string): Promise<Company | null>
   create(input: CompanyInput, licenses: CompanyLicenseInput[]): Promise<Company>
   update(id: string, input: CompanyInput): Promise<Company>
-  /** Só funciona para empresa sem histórico; com histórico, use status "inativa". */
-  remove(id: string): Promise<void>
+  /** Quanto a empresa tem de histórico (mostrado antes de excluir). Só administrador. */
+  historyCounts(id: string): Promise<CompanyHistoryCounts>
+  /**
+   * Exclui a empresa de vez, com todo o histórico (licenças, consultas, documentos, alertas, taxas, guias,
+   * extratos e simulações). Só administrador; `confirmation` precisa ser "EXCLUIR". A auditoria guarda um resumo.
+   */
+  remove(id: string, confirmation: string): Promise<void>
+}
+
+export interface CompanyHistoryCounts {
+  licenses: number
+  consultations: number
+  documents: number
+  alerts: number
+  fees: number
+  guides: number
+  statements: number
+  simulations: number
 }
 
 export interface LicenseRepository {
