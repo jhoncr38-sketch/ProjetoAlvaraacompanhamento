@@ -71,3 +71,25 @@ def test_configuracao_so_aceita_o_portal_oficial_e_a_chave_publica():
         get_settings({**ok, "ALVARA_PORTAL_LOGIN_URL": "http://portal.teresina.pi.gov.br/portal-web/paginas/login/"})
     with pytest.raises(ConfigError):
         get_settings({**ok, "ALVARA_SUPABASE_ANON_KEY": "sb_secret_x"})
+
+
+def test_robo_novo_com_banco_sem_guias_continua_buscando():
+    import httpx
+
+    from robo.api import RobotApi
+    from robo.config import Settings
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read().decode()
+        calls.append(body)
+        if "p_kinds" in body:
+            return httpx.Response(404, json={"code": "PGRST202", "message": "Could not find the function"})
+        return httpx.Response(200, json={"job_id": "j1", "kind": "consulta"})
+
+    api = RobotApi(Settings(supabase_url="https://teste.supabase.co", anon_key="sb_publishable_x"), token="t",
+                   client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert api.claim() == {"job_id": "j1", "kind": "consulta"}
+    assert api.claim()["job_id"] == "j1"
+    assert ["p_kinds" in c for c in calls] == [True, False, False]  # tenta uma vez; depois só o pedido antigo

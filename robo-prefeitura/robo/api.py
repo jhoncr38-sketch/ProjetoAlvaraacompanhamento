@@ -25,6 +25,7 @@ class RobotApi:
         self.settings = settings
         self.token = token
         self.client = client or httpx.Client(timeout=30)
+        self._no_guides = False
 
     def _headers(self) -> dict[str, str]:
         key = self.settings.anon_key
@@ -60,8 +61,19 @@ class RobotApi:
         return self._with_token("robot_hello", {})
 
     def claim(self, kinds: tuple[str, ...] = ("consulta", "previa_guia", "emissao_guia")) -> dict | None:
-        """Próxima tarefa da fila: busca no extrato, prévia da guia ou emissão da guia."""
-        return self._with_token("robot_claim_portal_job", {"p_kinds": list(kinds)})
+        """Próxima tarefa da fila: busca no extrato, prévia da guia ou emissão da guia.
+
+        Banco ainda sem as guias (migração 0700 não aplicada): a função não aceita p_kinds. Aí o robô segue só
+        com as buscas, como antes, em vez de parar."""
+        if self._no_guides:
+            return self._with_token("robot_claim_portal_job", {})
+        try:
+            return self._with_token("robot_claim_portal_job", {"p_kinds": list(kinds)})
+        except ApiError as exc:
+            if exc.code != "PGRST202":  # PostgREST: função com esses parâmetros não existe
+                raise
+            self._no_guides = True
+            return self._with_token("robot_claim_portal_job", {})
 
     def step(self, job_id: str, step: str) -> bool:
         """Informa a etapa; devolve True se pediram para cancelar."""
