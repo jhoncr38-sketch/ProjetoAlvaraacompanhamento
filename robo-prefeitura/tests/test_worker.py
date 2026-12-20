@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import base64
 import logging
 
+import robo.worker as worker_module
+from robo.api import ApiError
 from robo.crypto import generate_keypair, seal_for_tests
 from robo.portal import STEP_CADASTRO, STEP_IMPORT, STEP_LOGIN, Cancelled, NeedsIntervention, PasswordRejected, SearchResult
+from robo.guide import STEP_EMIT, STEP_SAVE, GuideResult
+from robo.portal import STEP_EXTRATO, PortalError
 from robo.vault import RobotCredentials
 from robo.worker import process_job, run
 
@@ -14,12 +19,24 @@ class FakeApi:
         self.steps: list[str] = []
         self.finished: list[tuple] = []
         self.cancel_at = cancel_at
+        self.kinds: list[tuple] = []
+        self.guides: list[dict] = []
+        self.guide_failures = 0
 
     def hello(self):
         return {"name": "Robô de teste", "tax_names": ["TLFF"]}
 
-    def claim(self):
+    def claim(self, kinds=("consulta", "previa_guia", "emissao_guia")):
+        self.kinds.append(tuple(kinds))
         return self.jobs.pop(0) if self.jobs else None
+
+    def finish_guide(self, job_id, outcome, message=None, failed_step=None, preview=None, pdf_base64=None, file_name=None, checks=None):
+        if self.guide_failures:
+            self.guide_failures -= 1
+            raise ApiError("sem rede")
+        self.guides.append({"outcome": outcome, "message": message, "failed_step": failed_step, "preview": preview,
+                            "pdf_base64": pdf_base64, "file_name": file_name, "checks": checks})
+        return {}
 
     def step(self, job_id, step):
         self.steps.append(step)
@@ -104,3 +121,77 @@ def test_erro_inesperado_numa_empresa_nao_para_o_lote():
     api = FakeApi(jobs=[job_data(), job_data()])
     assert run(api, CREDS, search, poll_seconds=0, once=True) == 0
     assert [f[0] for f in api.finished] == ["falhou", "concluida"]
+
+
+def guide_data(kind="previa_guia", sealed=None):
+    return {**job_data(sealed), "job_id": "jg", "kind": kind, "fiscal_years": None, "municipal_registration": "001234-5",
+            "guide": {"guide_id": "g1", "items": [{"fee_id": "f1", "tax_name": "TLFF", "fiscal_year": 2026, "installment": "1",
+                                                   "entry_code": "0009102", "total": "148.81"}],
+                      "confirmed_preview": {"items": [], "summary": {}} if kind == "emissao_guia" else None}}
+
+
+PREVIEW = {"items": [{"fee_id": "f1", "total": "148.81"}], "summary": {"count": 1, "total": "148.81", "emolument": "3.88"}}
+
+
+def test_previa_da_guia_vai_para_o_banco():
+    seen = {}
+
+    def guide(job, secret, report):
+        seen["job"] = job
+        assert secret == SECRET
+        return GuideResult("previa", preview=PREVIEW)
+
+    api = FakeApi()
+    assert process_job(api, CREDS, guide_data(), search=None, guide=guide) == "previa"
+    assert seen["job"].job.registration == "0012345" and seen["job"].items[0].entry_code == "0009102"
+    assert api.guides == [{"outcome": "previa", "message": None, "failed_step": None, "preview": PREVIEW,
+                           "pdf_base64": None, "file_name": None, "checks": None}]
+    assert api.finished == []  # tarefa de guia nunca vira importação de extrato
+
+
+def test_guia_emitida_entrega_o_pdf_mesmo_com_cancelar_pedido_depois_do_clique():
+    pdf = b"%PDF-1.4 teste"
+
+    def guide(job, secret, report):
+        report(STEP_EMIT)
+        return GuideResult("emitida", preview=PREVIEW, pdf=pdf, file_name="guia.pdf", checks={"ok": True})
+
+    api = FakeApi(cancel_at=STEP_SAVE)  # pedir para cancelar depois que a guia saiu não desfaz a guia
+    assert process_job(api, CREDS, guide_data("emissao_guia"), search=None, guide=guide) == "emitida"
+    assert api.steps == [STEP_EMIT, STEP_SAVE]
+    assert base64.b64decode(api.guides[0]["pdf_base64"]) == pdf and api.guides[0]["checks"] == {"ok": True}
+
+
+def test_guia_emitida_tenta_de_novo_se_a_rede_cair(monkeypatch):
+    monkeypatch.setattr(worker_module.time, "sleep", lambda s: None)
+    api = FakeApi()
+    api.guide_failures = 2
+    result = GuideResult("emitida", pdf=b"%PDF-1.4", file_name="g.pdf", checks={"ok": True})
+    assert process_job(api, CREDS, guide_data("emissao_guia"), search=None, guide=lambda **kw: result) == "emitida"
+    assert [g["outcome"] for g in api.guides] == ["emitida"]
+
+
+def test_erro_antes_do_clique_e_cancelamento_na_guia():
+    def broken(job, secret, report):
+        raise PortalError("Não encontrei no extrato", STEP_EXTRATO)
+
+    def cancel(job, secret, report):
+        report(STEP_EMIT)
+        raise AssertionError("não devia continuar")
+
+    api = FakeApi(cancel_at=STEP_EMIT)
+    assert process_job(api, CREDS, guide_data(), search=None, guide=broken) == "falhou"
+    assert process_job(api, CREDS, guide_data("emissao_guia"), search=None, guide=cancel) == "cancelada"
+    assert [(g["outcome"], g["failed_step"]) for g in api.guides] == [("falhou", STEP_EXTRATO), ("cancelada", None)]
+
+
+def test_robo_sem_a_guia_nao_pega_tarefa_de_guia():
+    api = FakeApi()
+    assert run(api, CREDS, search=lambda **kw: None, poll_seconds=0, once=True) == 0
+    assert api.kinds == [("consulta",)]
+    api = FakeApi()
+    assert run(api, CREDS, search=lambda **kw: None, poll_seconds=0, once=True, guide=lambda **kw: None) == 0
+    assert api.kinds == [("consulta", "previa_guia", "emissao_guia")]
+    api = FakeApi()
+    assert process_job(api, CREDS, guide_data(), search=None, guide=None) == "falhou"
+    assert "atualize o robô" in api.guides[0]["message"]

@@ -7,7 +7,10 @@ A estrutura imita a do portal real, como a calibragem de 19/12/2026 mostrou:
 - tabelas PrimeFaces "roláveis": um pedaço só com os títulos, outro com títulos repetidos e as linhas,
   e um rodapé vazio; seleção por um quadradinho (rádio ou caixa) desenhado por cima do campo escondido;
 - menu lateral com "Selecionar cadastro" e "Extrato/Guia" (mesmas palavras dos títulos, noutra caixa);
-- extrato com filtro "Exercício" (sem rótulo, só dica no campo), paginação e quadro de totais.
+- extrato com filtro "Exercício" (sem rótulo, só dica no campo), paginação e quadro de totais; a linha
+  "Selecionado: N débitos / Qtd Guias / Vlr Emolumento" só aparece com alguma linha marcada;
+- "Emitir Guia" (pedido em segundo plano) e, no fim, um botão escondido de download que devolve o PDF;
+  ao lado, "Extrato Débito", que o robô nunca pode clicar.
 
 Cada contexto do navegador ganha uma sessão nova: assim os testes provam que uma empresa não reaproveita o
 login da outra.
@@ -16,6 +19,7 @@ login da outra.
 from __future__ import annotations
 
 import html
+import json
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlparse
 
@@ -26,10 +30,41 @@ SELECAO = "/portal-web/paginas/selecaocadastro/selecaocadastro.jsf"
 INICIO = "/portal-web/paginas/login/bemVindo.jsf"
 EXTRATO = "/portal-web/paginas/extratodebito/extratodebito.jsf"
 EMITIR = "/portal-web/paginas/extratodebito/emitir.jsf"
+EXTRATO_DEBITO = "/portal-web/paginas/extratodebito/extrato-debito.jsf"
+DOWNLOAD = "/portal-web/paginas/extratodebito/download.jsf"
+GUIA_PDF = "/portal-web/paginas/extratodebito/guia.pdf"
 
 DOC_FIELD = "formLogin:j_idt51:idInputMaskCpfCnpj:inputText"
 YEAR_FIELD = "formExtratoDebito:j_idt47"
 RADIO = "formSelecao:cadastroDataTable_radio"
+
+
+def make_pdf(lines: list[str]) -> bytes:
+    """PDF mínimo e válido (uma página, texto simples), para os testes da guia."""
+
+    def esc(s: str) -> str:
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    content = "BT /F1 10 Tf 50 800 Td 14 TL " + " ".join(f"({esc(line)}) Tj T*" for line in lines) + " ET"
+    data = content.encode("latin-1")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(data)).encode() + b" >>\nstream\n" + data + b"\nendstream",
+    ]
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for i, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
 
 
 def fmt_cnpj(c: str) -> str:
@@ -69,16 +104,55 @@ CSS = """
 .dialogo{display:none}
 """
 
-SCRIPT = """
+SCRIPT = r"""
 function showMessageProcess(){document.querySelector('.swal-overlay').classList.add('swal-overlay--show-modal');}
 function mascaraCnpj(el){
-  var d=el.value.replace(/\\D/g,'').slice(0,14), o='';
+  var d=el.value.replace(/\D/g,'').slice(0,14), o='';
   for (var i=0;i<d.length;i++){ if(i==2||i==5) o+='.'; if(i==8) o+='/'; if(i==12) o+='-'; o+=d[i]; }
   el.value=o;
 }
 function marcar(box){
   var input=box.parentNode.querySelector('input'); input.checked=true;
   box.closest('tr').setAttribute('aria-selected','true');
+}
+function moeda(v){ return v.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
+function numero(s){ return parseFloat(s.replace(/\./g,'').replace(',','.')) || 0; }
+function marcarDebito(box){
+  var tr=box.closest('tr'), input=box.parentNode.querySelector('input');
+  var on=!input.checked; input.checked=on;
+  tr.setAttribute('aria-selected', on?'true':'false'); tr.classList.toggle('ui-state-highlight', on);
+  box.classList.toggle('ui-state-active', on);
+  atualizarResumo();
+}
+function atualizarResumo(){
+  var rows=[...document.querySelectorAll('#debitos tbody tr[aria-selected=true]')];
+  var body=document.querySelector('#resumo tbody'), old=document.getElementById('linhaSelecionado');
+  if (old) old.remove();
+  if (!rows.length) return;
+  var upd=0, tot=0; rows.forEach(function(r){ upd+=numero(r.dataset.atualizado); tot+=numero(r.dataset.total); });
+  var emol=window.EMOLUMENTO||0, extra=window.TOTAL_COM_EMOLUMENTO?emol:0;
+  var tr=document.createElement('tr'); tr.id='linhaSelecionado'; tr.setAttribute('data-ri','1');
+  tr.innerHTML='<td> <strong>Selecionado: </strong>'+rows.length+' débitos / Qtd Guias: 1 / Vlr Emolumento: '+moeda(emol)+'</td>'
+    +'<td>'+moeda(upd)+'</td><td>'+moeda(upd)+'</td><td>0,00</td><td>0,00</td><td>'+moeda(tot+extra+(window.DESVIO||0))+'</td>';
+  body.appendChild(tr);
+}
+function toast(msg){
+  var c=document.getElementById('toast-container');
+  if(!c){ c=document.createElement('div'); c.id='toast-container'; c.className='toast-top-full-width'; document.body.appendChild(c); }
+  c.innerHTML='<div class="toast toast-error" aria-live="assertive"><div class="toast-message">'+msg+'<br></div></div>';
+}
+function emitirGuia(){
+  showMessageProcess(true);
+  var codes=[...document.querySelectorAll('#debitos tbody tr[aria-selected=true]')].map(function(r){return r.dataset.cod+'/'+r.dataset.parcela;});
+  fetch(window.URL_EMITIR,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codes:codes})})
+    .then(function(r){return r.json();}).then(function(res){
+      document.querySelector('.swal-overlay').classList.remove('swal-overlay--show-modal');
+      if (res.toast) toast(res.toast);
+      if (res.info) document.getElementById('msgSelecao').innerHTML='<div class="ui-messages ui-widget"><div class="ui-messages-info"><span>'+res.info+'</span></div></div>';
+      if (res.download) setTimeout(function(){ document.getElementById('btnDownloadArquivo').click(); }, res.atraso||0);
+      if (res.popup) window.open(res.popup, '_blank');
+    });
+  return false;
 }
 """
 
@@ -161,7 +235,16 @@ class MockPortal:
     dados_cnpj: str | None = None  # CNPJ mostrado em "Dados Empresa" (para testar divergência)
     logins: int = 0
     password_posts: int = 0
-    actions: int = 0  # cliques em "Emitir Guia" / "Extrato Débito": o robô nunca pode fazer
+    actions: int = 0  # cliques em "Emitir Guia" / "Extrato Débito" (a busca e a prévia nunca podem fazer)
+    # Emissão: o que o portal faz depois de "Emitir Guia": download | popup | dia_util | nada | html | download_tarde
+    emit_mode: str = "dia_util"
+    emolument: str = "3,88"
+    total_with_emolument: bool = False
+    summary_offset: float = 0.0  # desvio no total do resumo (para testar resumo que não bate)
+    preselected: int = 0  # quantas linhas já abrem marcadas (não deveria acontecer)
+    emissions: list = field(default_factory=list)  # lançamentos enviados em cada "Emitir Guia"
+    extrato_debito: int = 0
+    pdf_text: str | None = None  # texto do PDF (padrão: CNPJ, inscrição, códigos e total)
 
     def install(self, context) -> None:
         session: dict = {"logged": False, "selected": None}
@@ -261,45 +344,81 @@ class MockPortal:
         shown = rows[start : start + self.page_size]
         headers = ["", "Tributo", "Exercício", "Parcela", "Cód. Lacto", "Vencimento", "Vlr Lançado", "Vlr Atualizado",
                    "Jur/Mul/Desc", "Total", "Atraso (dias)", "Situação*", "Nº Auto de Infração"]
-        body = "".join(
-            f"<tr data-ri='{i}' class='ui-widget-content ui-datatable-selectable' role='row' aria-selected='false'>"
-            "<td role='gridcell' class='ui-selection-column'><div class='ui-chkbox ui-widget'>"
-            "<div class='ui-helper-hidden-accessible'><input type='checkbox'></div>"
-            "<div class='ui-chkbox-box ui-widget ui-corner-all ui-state-default' onclick='marcar(this)'></div></div></td>"
-            f"<td role='gridcell'>{r.tributo}</td><td role='gridcell'>{r.exercicio}</td><td role='gridcell'><span>{r.parcela}</span></td>"
-            f"<td role='gridcell'>{r.cod}</td><td role='gridcell'>{r.venc}</td><td role='gridcell'>{r.lancado}</td>"
-            f"<td role='gridcell'>{r.atualizado}</td><td role='gridcell'>{r.jur}</td><td role='gridcell'>{r.total}</td>"
-            f"<td role='gridcell'>{r.atraso}</td><td role='gridcell'>{r.situacao or ' '}</td><td role='gridcell'></td></tr>"
-            for i, r in enumerate(shown)
-        )
+
+        def line(i: int, r: Row) -> str:
+            on = i < self.preselected
+            return (
+                f"<tr data-ri='{i}' data-cod='{r.cod}' data-parcela='{r.parcela}' data-atualizado='{r.atualizado}' data-total='{r.total}' "
+                f"class='ui-widget-content ui-datatable-selectable{' ui-state-highlight' if on else ''}' role='row' aria-selected='{'true' if on else 'false'}'>"
+                "<td role='gridcell' class='ui-selection-column ui-column-unselectable'><div class='ui-chkbox ui-widget'>"
+                f"<div class=''><input type='checkbox' name='formExtratoDebito:idDtParcelaCalculada_checkbox'{' checked' if on else ''}></div>"
+                f"<div class='ui-chkbox-box ui-widget ui-corner-all ui-state-default{' ui-state-active' if on else ''}' onclick='marcarDebito(this)'></div></div></td>"
+                f"<td role='gridcell'>{r.tributo}</td><td role='gridcell'>{r.exercicio}</td><td role='gridcell'><span>{r.parcela}</span></td>"
+                f"<td role='gridcell'>{r.cod}</td><td role='gridcell'>{r.venc}</td><td role='gridcell'>{r.lancado}</td>"
+                f"<td role='gridcell'>{r.atualizado}</td><td role='gridcell'>{r.jur}</td><td role='gridcell'>{r.total}</td>"
+                f"<td role='gridcell'>{r.atraso}</td><td role='gridcell'>{r.situacao or ' '}</td><td role='gridcell'></td></tr>"
+            )
+
+        body = "".join(line(i, r) for i, r in enumerate(shown))
         if not rows:
             body = f"<tr class='ui-widget-content ui-datatable-empty-message'><td colspan='13'>{html.escape(self.empty_message)}</td></tr>"
         link = lambda p: f"{EXTRATO}?exercicio={year}&pagina={p}"  # noqa: E731
         total = sum(float(r.total.replace(".", "").replace(",", ".")) for r in rows)
+        # Como no portal real: sem nada marcado, o quadro só tem a linha "Total"; "Selecionado" aparece ao marcar.
         resumo = (
-            "<div id='formExtratoDebito:dataTableParcelasSelecionadas' class='ui-datatable ui-widget'><div class='ui-datatable-tablewrapper'>"
+            "<div id='resumo'><div id='formExtratoDebito:dataTableParcelasSelecionadas' class='ui-datatable ui-widget'><div class='ui-datatable-tablewrapper'>"
             "<table role='grid'><thead><tr><th></th><th>Vlr Lançado</th><th>Vlr Atualizado</th><th>Jur/Mul/Desc </th>"
             "<th>Honorário</th><th>Total</th></tr></thead><tbody>"
-            f"<tr><td>Total: {len(rows)} débitos / Qtd Guias: 1 / Vlr Emolumento: 3,88</td><td>0,00</td><td>0,00</td><td>0,00</td><td>0,00</td>"
+            f"<tr data-ri='0'><td>Total: {len(rows)} débitos / Qtd Guias: 1 / Vlr Emolumento: {self.emolument}</td><td>0,00</td><td>0,00</td><td>0,00</td><td>0,00</td>"
             f"<td>{total:.2f}</td></tr>"
-            "<tr><td>Selecionado: 0 débitos / Qtd Guias: 0 / Vlr Emolumento: 0,00</td><td>0,00</td><td>0,00</td><td>0,00</td><td>0,00</td><td>0,00</td></tr>"
-            "</tbody></table></div></div>"
+            "</tbody></table></div></div></div>"
+        )
+        config = (
+            f"<script>window.URL_EMITIR={json.dumps(EMITIR)};window.EMOLUMENTO={float(self.emolument.replace(',', '.'))};"
+            f"window.TOTAL_COM_EMOLUMENTO={'true' if self.total_with_emolument else 'false'};window.DESVIO={self.summary_offset};"
+            "document.addEventListener('DOMContentLoaded', atualizarResumo);</script>"
         )
         return self.page(
-            menu()
+            config
+            + menu()
             + f"<h6 class='card-subtitle'>Empresa {cad.inscricao}\n{html.escape(cad.nome)}\n{fmt_cnpj(cad.doc)}</h6>"
             "<h1 class='titulo-principal'>VISUALIZAR DÉBITOS\n\t\t</h1><p class='descritivo'>Veja aqui todos os débitos em aberto.</p>"
             f"<form id='formExtratoDebito' method='post' action='{EXTRATO}'>"
+            "<div id='msgSelecao' class='messageheader'></div>"
             f"<input name='{YEAR_FIELD}' maxlength='4' type='number' title='Exercício' placeholder='Exercício' value='{year}'>"
             "<input name='formExtratoDebito:j_idt49' type='number' title='Número auto infração' placeholder='N Auto Infração'>"
             "<input name='formExtratoDebito:j_idt51' type='number' title='Lançamento' placeholder='Lançamento'>"
             "<button type='submit' title='Pesquisar' class='ui-button' onclick='showMessageProcess(true)'><span class='ui-button-text'>Pesquisar</span></button>"
-            + datatable("formExtratoDebito:idDtParcelaCalculada", headers, body, paginator(page_no, pages, link))
+            + "<div id='debitos'>" + datatable("formExtratoDebito:idDtParcelaCalculada", headers, body, paginator(page_no, pages, link)) + "</div>"
             + resumo
             + "<p>*LEGENDA SITUAÇÃO: S - DEBITO SUSPENSO | P - DEBITO PARCELADO | D - DEBITO INSCRITO DIVIDA ATIVA</p>"
             f"<a href='{INICIO}'>Voltar</a></form>"
-            f"<form method='post' action='{EMITIR}'><button type='submit'>Emitir Guia</button><button type='submit'>Extrato Débito</button></form>"
+            f"<form id='formAcoes' method='post' action='{EXTRATO_DEBITO}'>"
+            "<button id='formExtratoDebito:j_idt110' type='submit' class='ui-button btn btn-secondary' onclick='return emitirGuia()'>"
+            "<span class='ui-button-icon-left ui-icon'></span><span class='ui-button-text ui-c'>Emitir Guia</span></button>"
+            "<button id='formExtratoDebito:j_idt111' type='submit' class='ui-button btn btn-secondary'>"
+            "<span class='ui-button-icon-left ui-icon'></span><span class='ui-button-text ui-c'>Extrato Débito</span></button>"
+            f"<div style='display: none;'><button id='btnDownloadArquivo' type='submit' formaction='{DOWNLOAD}'><span class='ui-button-text ui-c'>ui-button</span></button></div>"
+            "</form>"
         )
+
+    def guide_pdf(self, cad: Cadastro) -> bytes:
+        codes = self.emissions[-1] if self.emissions else []
+        chosen = [r for r in self.rows if f"{r.cod}/{r.parcela}" in codes]
+        total = sum(float(r.total.replace(".", "").replace(",", ".")) for r in chosen) + float(self.emolument.replace(",", "."))
+        text = self.pdf_text
+        if text is None:
+            text = "\n".join(
+                [
+                    "PREFEITURA MUNICIPAL (DOCUMENTO FICTICIO DE TESTE)",
+                    "DOCUMENTO DE ARRECADACAO MUNICIPAL",
+                    f"CNPJ: {fmt_cnpj(cad.doc)}",
+                    f"Inscricao municipal: {cad.inscricao}",
+                    "Lancamentos: " + ", ".join(f"{r.cod} parc {r.parcela}" for r in chosen),
+                    "Total a pagar: R$ " + f"{total:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+                ]
+            )
+        return make_pdf(text.split("\n"))
 
     # ---------- roteamento ----------
     def handle(self, route, request, session: dict) -> None:
@@ -341,7 +460,37 @@ class MockPortal:
             return send(self.home_page(session["selected"]))
         if path == EMITIR:
             self.actions += 1
-            return send(self.page("<p>Data do cálculo deve ser um dia útil.</p>"))
+            try:
+                codes = json.loads(request.post_data or "{}").get("codes") or []
+            except ValueError:
+                codes = []
+            self.emissions.append(codes)
+            mode = self.emit_mode
+            res: dict = {}
+            if mode in ("download", "html", "download_tarde", "info_e_download"):
+                res["download"] = True
+                if mode == "download_tarde":
+                    res["atraso"] = 1500
+                if mode == "info_e_download":
+                    res["info"] = "Guia gerada. O download vai começar."
+                    res["atraso"] = 1200
+            elif mode == "popup":
+                res["popup"] = GUIA_PDF
+            elif mode == "dia_util":
+                res["toast"] = "Data do cálculo deve ser um dia útil."
+            return route.fulfill(status=200, content_type="application/json", body=json.dumps(res))
+        if path == DOWNLOAD and session["selected"]:
+            if self.emit_mode == "html":
+                return route.fulfill(status=200, content_type="text/html", headers={"Content-Disposition": 'attachment; filename="erro.html"'},
+                                     body="<html><body>Erro ao gerar a guia</body></html>")
+            return route.fulfill(status=200, content_type="application/pdf",
+                                 headers={"Content-Disposition": 'attachment; filename="guia_6546021.pdf"'}, body=self.guide_pdf(session["selected"]))
+        if path == GUIA_PDF and session["selected"]:
+            return route.fulfill(status=200, content_type="application/pdf", body=self.guide_pdf(session["selected"]))
+        if path == EXTRATO_DEBITO:
+            self.actions += 1
+            self.extrato_debito += 1
+            return send(self.page("<p>Extrato de débito (não deveria ter sido pedido).</p>"))
         if path == EXTRATO and session["selected"]:
             year = form.get(YEAR_FIELD, query.get("exercicio", "")).strip()
             return send(self.extrato_page(session["selected"], year, int(query.get("pagina", "1"))))

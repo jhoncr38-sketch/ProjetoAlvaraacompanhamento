@@ -519,7 +519,7 @@ await expectOk('programa fechado no meio: a busca vira falha quando o robô volt
   const j = await claim()
   assert((await claim()) === null, 'pegou outra')
   const row = await one('select status, message, failed_step from public.portal_fee_jobs where id = $1', [j.job_id])
-  assert(row.status === 'falhou' && /fechado durante a busca/.test(row.message) && row.failed_step === 'Abrindo o portal da Prefeitura', JSON.stringify(row))
+  assert(row.status === 'falhou' && /fechado durante a tarefa/.test(row.message) && row.failed_step === 'Abrindo o portal da Prefeitura', JSON.stringify(row))
 })
 await expectOk('senha recusada: a busca falha, o acesso fica "senha recusada" e nova busca espera a troca da senha', async () => {
   await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
@@ -541,6 +541,129 @@ await expectOk('intervenção (ex.: mais de um cadastro de Empresa): para com a 
   assert(row.status === 'falhou' && row.message.startsWith('Intervenção necessária: mais de um') && row.failed_step.startsWith('Conferindo'), JSON.stringify(row))
   assert((await one('select status from public.company_portal_access where company_id = $1', [companyId])).status === 'intervencao', 'acesso')
 })
+console.log('\nGuias da Prefeitura (prévia, confirmação e emissão)')
+const ALL_KINDS = '{consulta,previa_guia,emissao_guia}'
+const claimAny = async () => (await robot('select public.robot_claim_portal_job($1, $2::text[]) as j', [TOKEN, ALL_KINDS])).j
+const PDF = Buffer.from('%PDF-1.4\n' + 'x'.repeat(400) + '\n%%EOF').toString('base64')
+const previewOf = (items, total, emolument = '3.88') => ({
+  items: items.map((i) => ({ fee_id: i.fee_id, entry_code: i.entry_code, fiscal_year: i.fiscal_year, installment: i.installment, total: String(i.total), due_date: i.due_date, found: true })),
+  summary: { count: items.length, total, emolument, guides: 1 },
+})
+const finishGuide = (job, outcome, { message = null, preview = null, pdf = null, checks = null } = {}) =>
+  robot('select public.robot_finish_guide_job($1, $2, $3, $4, null, $5::jsonb, $6, $7, $8::jsonb) as r', [
+    TOKEN, job, outcome, message, preview && JSON.stringify(preview), pdf, pdf && 'guia.pdf', checks && JSON.stringify(checks),
+  ])
+const feeByCode = async (code) => one("select id from public.company_fees where company_id = $1 and entry_code = $2", [companyId, code])
+let guideFees
+await expectError('guia: só taxas que vieram da Prefeitura', async () => {
+  const manual = await one("select id from public.company_fees where company_id = $1 and origin = 'manual' limit 1", [companyId])
+    ?? (await as(COLAB, () => one("insert into public.company_fees (company_id, description, due_date) values ($1, 'Taxa manual', '2026-10-10') returning id", [companyId])))
+  await as(COLAB, () => db.query('select public.request_portal_guide($1::uuid[])', [`{${manual.id}}`]))
+}, /extrato da Prefeitura/)
+await expectError('perfil Consulta não pede guia', async () => {
+  const lic = await feeByCode('0004471')
+  await as(READER, () => db.query('select public.request_portal_guide($1::uuid[])', [`{${lic.id}}`]))
+}, /não permite/)
+await expectOk('prévia: o robô antigo (só busca) não pega; o novo recebe as taxas e a inscrição da guia', async () => {
+  const lic = await feeByCode('0004471')
+  const tlff = await feeByCode('0009102')
+  guideFees = [lic.id, tlff.id]
+  const guide = (await as(COLAB, () => one('select public.request_portal_guide($1::uuid[]) as g', [`{${guideFees.join(',')}}`]))).g
+  assert((await claim()) === null, 'robô sem a emissão pegou tarefa de guia')
+  const j = await claimAny()
+  assert(j.kind === 'previa_guia' && j.guide.guide_id === guide && j.guide.items.length === 2 && j.municipal_registration === '0012345' && j.sealed_secret === SEALED, JSON.stringify(j))
+  assert(j.guide.confirmed_preview === null, 'prévia confirmada antes da hora')
+  let refused = false
+  await robot("select public.robot_finish_portal_job($1, $2, 'concluida', null, null, $3, '[]'::jsonb, true) as r", [TOKEN, j.job_id, REG]).catch((e) => {
+    refused = /não está com este robô/.test(e.message)
+  })
+  assert(refused, 'tarefa de guia terminou como busca')
+  await finishGuide(j.job_id, 'previa', { preview: previewOf(j.guide.items, '753.50') })
+  const g = await one('select status, debts_total::text, emolument::text from public.portal_guides where id = $1', [guide])
+  assert(g.status === 'aguardando_confirmacao' && g.debts_total === '753.50' && g.emolument === '3.88', JSON.stringify(g))
+})
+await expectError('a mesma taxa não entra em duas guias ao mesmo tempo', () =>
+  as(COLAB, () => db.query('select public.request_portal_guide($1::uuid[])', [`{${guideFees[0]}}`])),
+  /guia em andamento/,
+)
+await expectError('perfil Consulta não confirma guia', async () => {
+  const g = await one("select id from public.portal_guides where status = 'aguardando_confirmacao'")
+  await as(READER, () => db.query('select public.confirm_portal_guide($1)', [g.id]))
+}, /não permite/)
+await expectOk('emissão: o robô recebe a prévia confirmada; PDF guardado e ligado às duas taxas, sem mudar envio/pagamento', async () => {
+  const g = await one("select id from public.portal_guides where status = 'aguardando_confirmacao'")
+  const before = (await db.query('select id, status from public.company_fees where id = any ($1::uuid[]) order by id', [`{${guideFees.join(',')}}`])).rows
+  await as(COLAB, () => db.query('select public.confirm_portal_guide($1)', [g.id]))
+  const j = await claimAny()
+  assert(j.kind === 'emissao_guia' && j.guide.confirmed_preview?.summary?.total === '753.50', JSON.stringify(j))
+  await expectErrorInline(() => finishGuide(j.job_id, 'emitida', { pdf: Buffer.from('<html>Erro</html>' + 'x'.repeat(300)).toString('base64'), checks: { ok: true } }), /não é um PDF/)
+  await finishGuide(j.job_id, 'emitida', { pdf: PDF, checks: { ok: true, cnpj: true, codigos: 2, esperados: 2 } })
+  const row = await one('select status, file_size, file_sha256, emitted_at from public.portal_guides where id = $1', [g.id])
+  assert(row.status === 'emitida' && row.file_size > 400 && /^[0-9a-f]{64}$/.test(row.file_sha256) && row.emitted_at, JSON.stringify(row))
+  const after = (await db.query('select id, status, portal_guide_id from public.company_fees where id = any ($1::uuid[]) order by id', [`{${guideFees.join(',')}}`])).rows
+  assert(after.every((f) => f.portal_guide_id === g.id), 'não ligou às taxas')
+  assert(after.map((f) => f.status).join() === before.map((f) => f.status).join(), 'baixar a guia mudou a situação da taxa')
+  const file = await as(READER, () => one('select public.get_portal_guide_file($1) as f', [g.id]))
+  assert(file.f.content.replace(/\s/g, '') === PDF && file.f.file_name === 'guia.pdf', 'PDF diferente')
+})
+await expectError('ninguém lê o arquivo da guia direto pela API', () => as(ADMIN, () => db.query('select content from public.portal_guide_files')), /permission denied/)
+await expectOk('a guia da taxa só muda pelo robô', async () => {
+  await as(COLAB, () => db.query('update public.company_fees set portal_guide_id = null, notes = $2 where id = $1', [guideFees[0], 'teste']))
+  const f = await one('select portal_guide_id, notes from public.company_fees where id = $1', [guideFees[0]])
+  assert(f.portal_guide_id && f.notes === 'teste', JSON.stringify(f))
+})
+await expectOk('"Data do cálculo deve ser um dia útil.": guia pendente, nada guardado; conferir de novo; valores mudaram pedem nova confirmação', async () => {
+  const p2 = await feeByCode('0009103')
+  const guide = (await as(COLAB, () => one('select public.request_portal_guide($1::uuid[]) as g', [`{${p2.id}}`]))).g
+  let j = await claimAny()
+  await finishGuide(j.job_id, 'previa', { preview: previewOf(j.guide.items, '99.90') })
+  await as(COLAB, () => db.query('select public.confirm_portal_guide($1)', [guide]))
+  j = await claimAny()
+  await finishGuide(j.job_id, 'pendente', { message: 'Data do cálculo deve ser um dia útil.' })
+  let g = await one('select status, message, file_size from public.portal_guides where id = $1', [guide])
+  assert(g.status === 'pendente' && g.message === 'Data do cálculo deve ser um dia útil.' && g.file_size === null, JSON.stringify(g))
+  assert((await count('select count(*) from public.portal_guide_files where guide_id = $1', [guide])) === 0, 'guardou arquivo')
+  await as(COLAB, () => db.query('select public.recheck_portal_guide($1)', [guide]))
+  j = await claimAny()
+  assert(j.kind === 'previa_guia', 'não pediu nova prévia')
+  await finishGuide(j.job_id, 'previa', { preview: previewOf(j.guide.items, '99.90') })
+  await as(COLAB, () => db.query('select public.confirm_portal_guide($1)', [guide]))
+  j = await claimAny()
+  await finishGuide(j.job_id, 'mudou', { preview: previewOf(j.guide.items, '104.20') })
+  g = await one('select status, message, confirmed_preview, debts_total::text from public.portal_guides where id = $1', [guide])
+  assert(g.status === 'aguardando_confirmacao' && /mudaram/.test(g.message) && g.confirmed_preview === null && g.debts_total === '104.20', JSON.stringify(g))
+  await as(COLAB, () => db.query('select public.cancel_portal_guide($1)', [guide]))
+  assert((await one('select status from public.portal_guides where id = $1', [guide])).status === 'cancelada', 'cancelar')
+})
+await expectOk('robô fechado durante a emissão: guia "incerta" bloqueia nova emissão até alguém conferir no portal', async () => {
+  const p2 = await feeByCode('0009103')
+  const guide = (await as(COLAB, () => one('select public.request_portal_guide($1::uuid[]) as g', [`{${p2.id}}`]))).g
+  let j = await claimAny()
+  await finishGuide(j.job_id, 'previa', { preview: previewOf(j.guide.items, '99.90') })
+  await as(COLAB, () => db.query('select public.confirm_portal_guide($1)', [guide]))
+  j = await claimAny()
+  assert((await claimAny()) === null, 'pegou outra')  // o programa "voltou": a emissão interrompida vira incerta
+  const g = await one('select status, message from public.portal_guides where id = $1', [guide])
+  assert(g.status === 'incerta' && /confira no portal/.test(g.message), JSON.stringify(g))
+  await expectErrorInline(() => as(COLAB, () => db.query('select public.request_portal_guide($1::uuid[])', [`{${p2.id}}`])), /guia em andamento/)
+  await as(COLAB, () => db.query('select public.cancel_portal_guide($1)', [guide]))
+  assert(/Conferida no portal/.test((await one('select message from public.portal_guides where id = $1', [guide])).message), 'mensagem')
+  const again = (await as(COLAB, () => one('select public.request_portal_guide($1::uuid[]) as g', [`{${p2.id}}`]))).g
+  await as(COLAB, () => db.query('select public.cancel_portal_guide($1)', [again]))
+})
+await expectOk('PDF que o robô não conferiu fica "conferir" até alguém aceitar', async () => {
+  const lic = await feeByCode('0004471')
+  const guide = (await as(COLAB, () => one('select public.request_portal_guide($1::uuid[]) as g', [`{${lic.id}}`]))).g
+  let j = await claimAny()
+  await finishGuide(j.job_id, 'previa', { preview: previewOf(j.guide.items, '601.50') })
+  await as(COLAB, () => db.query('select public.confirm_portal_guide($1)', [guide]))
+  j = await claimAny()
+  await finishGuide(j.job_id, 'emitida', { pdf: PDF, checks: { ok: false, cnpj: false } })
+  assert((await one('select status from public.portal_guides where id = $1', [guide])).status === 'conferir', 'status')
+  await as(COLAB, () => db.query('select public.accept_portal_guide($1)', [guide]))
+  assert((await one('select status from public.portal_guides where id = $1', [guide])).status === 'emitida', 'aceitar')
+})
+
 await expectOk('trocar de robô descarta as senhas trancadas para o anterior; desativar também', async () => {
   const TOKEN2 = 'outro-token-ficticio-' + 'y'.repeat(40)
   const act = await newActivation()

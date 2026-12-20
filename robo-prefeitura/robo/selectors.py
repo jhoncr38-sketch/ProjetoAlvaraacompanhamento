@@ -39,6 +39,10 @@ DEFAULTS: dict = {
         "colunas_obrigatorias": ["TRIBUTO", "TOTAL"],
         "vazio": ["nenhum registro", "não há débitos", "nenhum débito", "sem débitos", "não existem débitos", "nenhum resultado", "no records found"],
         "proxima": ["Próxima", "Próximo", "Próxima página"],
+        # Guia (Etapa 3): o resumo "Selecionado" só aparece depois de marcar alguma linha. O botão de emitir tem
+        # que ter exatamente este nome (ao lado fica "Extrato Débito", que o robô nunca clica).
+        "selecionado": ["Selecionado"],
+        "emitir": ["Emitir Guia"],
     },
     "portal_fora": ["temporariamente indisponível", "serviço indisponível", "erro interno", "tente novamente mais tarde", "service unavailable"],
 }

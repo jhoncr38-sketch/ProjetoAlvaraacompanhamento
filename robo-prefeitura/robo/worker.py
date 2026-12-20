@@ -1,12 +1,15 @@
-"""Laço do robô: pega a próxima busca da fila, abre a senha só na hora, busca no portal e entrega o resultado."""
+"""Laço do robô: pega a próxima tarefa da fila (busca, prévia da guia ou emissão da guia), abre a senha só na hora,
+faz a tarefa no portal e entrega o resultado."""
 
 from __future__ import annotations
 
+import base64
 import logging
 import time
 from typing import Callable
 
 from . import portal as portal_module
+from . import guide as guide_module
 from .api import ApiError, RobotApi
 from .crypto import SealError, open_secret
 from .logs import forget_secret, register_secret
@@ -16,10 +19,13 @@ from .vault import RobotCredentials
 log = logging.getLogger("robo")
 
 SearchFn = Callable[..., portal_module.SearchResult]
+GuideFn = Callable[..., guide_module.GuideResult]
 
 
-def process_job(api: RobotApi, creds: RobotCredentials, data: dict, search: SearchFn) -> str:
-    """Processa uma busca. Devolve o resultado entregue ao banco (concluida, falhou, ...)."""
+def process_job(api: RobotApi, creds: RobotCredentials, data: dict, search: SearchFn, guide: GuideFn | None = None) -> str:
+    """Processa uma tarefa. Devolve o resultado entregue ao banco (concluida, falhou, previa, emitida, ...)."""
+    if (data.get("kind") or "consulta") != "consulta":
+        return process_guide_job(api, creds, data, guide)
     job = Job.from_api(data)
     current = {"step": portal_module.STEP_OPEN}
     log.info("Buscando: %s", job.legal_name or job.company_id)
@@ -68,15 +74,101 @@ def process_job(api: RobotApi, creds: RobotCredentials, data: dict, search: Sear
         secret = None
 
 
-def run(api: RobotApi, creds: RobotCredentials, search: SearchFn, poll_seconds: float, once: bool = False, stop: Callable[[], bool] = lambda: False) -> int:
+def _finish_guide(api: RobotApi, job_id: str, outcome: str, **kw) -> None:
+    """Entrega o resultado da guia. Uma guia emitida não pode se perder por uma falha de rede: tenta mais vezes."""
+    tries = 4 if outcome == "emitida" else 1
+    for attempt in range(1, tries + 1):
+        try:
+            api.finish_guide(job_id, outcome, **kw)
+            return
+        except ApiError as exc:
+            if exc.status is not None or attempt == tries:
+                raise
+            time.sleep(5 * attempt)
+
+
+def process_guide_job(api: RobotApi, creds: RobotCredentials, data: dict, guide: GuideFn | None) -> str:
+    """Prévia ou emissão de uma guia. Depois do clique em "Emitir Guia", o fluxo nunca levanta erro: devolve
+    "incerta" (ver guide.emit). Por isso um erro aqui quer dizer que nada foi emitido."""
+    job_id = data["job_id"]
+    current = {"step": portal_module.STEP_OPEN}
+
+    def report(step: str) -> None:
+        current["step"] = step
+        if api.step(job_id, step):
+            raise Cancelled()
+
+    secret = None
+    try:
+        gjob = guide_module.GuideJob.from_api(data)
+        log.info("%s: %s (%s taxa(s))", "Emitindo guia" if gjob.emission else "Prévia da guia", gjob.job.legal_name or gjob.job.company_id, len(gjob.items))
+        if guide is None:
+            _finish_guide(api, job_id, "falhou", message="Este robô ainda não sabe fazer guias: atualize o robô.", failed_step=current["step"])
+            return "falhou"
+        try:
+            secret = open_secret(creds.private_key, gjob.job.sealed_secret)
+        except SealError as exc:
+            _finish_guide(api, job_id, "falhou", message=str(exc), failed_step=portal_module.STEP_LOGIN)
+            return "falhou"
+        register_secret(secret)
+        result = guide(job=gjob, secret=secret, report=report)
+        if result.outcome == "emitida":
+            try:
+                api.step(job_id, guide_module.STEP_SAVE)  # a guia já saiu: um "Cancelar" agora não vale
+            except ApiError:
+                pass
+        _finish_guide(
+            api,
+            job_id,
+            result.outcome,
+            message=result.message,
+            failed_step=result.failed_step,
+            preview=result.preview,
+            pdf_base64=base64.b64encode(result.pdf).decode("ascii") if result.pdf else None,
+            file_name=result.file_name,
+            checks=result.checks,
+        )
+        if result.outcome == "emitida":
+            log.info("  ✓ guia emitida (%s KB, conferida: %s)", len(result.pdf or b"") // 1024, "sim" if (result.checks or {}).get("ok") else "não")
+        else:
+            log.info("  · %s%s", result.outcome, f": {result.message}" if result.message else "")
+        return result.outcome
+    except Cancelled:
+        log.info("  · cancelada a pedido")
+        _finish_guide(api, job_id, "cancelada")
+        return "cancelada"
+    except PortalError as exc:
+        log.warning("  ✗ %s (%s)", exc.message, exc.step or current["step"])
+        _finish_guide(api, job_id, exc.outcome, message=exc.message, failed_step=exc.step or current["step"])
+        return exc.outcome
+    except ApiError:
+        raise
+    except Exception:  # noqa: BLE001 - antes do clique: nada foi emitido
+        log.exception("  ✗ erro inesperado")
+        _finish_guide(api, job_id, "falhou", message="Erro inesperado no robô. Veja o log no computador do robô.", failed_step=current["step"])
+        return "falhou"
+    finally:
+        forget_secret(secret)
+        secret = None
+
+
+def run(
+    api: RobotApi,
+    creds: RobotCredentials,
+    search: SearchFn,
+    poll_seconds: float,
+    once: bool = False,
+    stop: Callable[[], bool] = lambda: False,
+    guide: GuideFn | None = None,
+) -> int:
     """Roda até ser fechado (ou, com once, até esvaziar a fila). Devolve o código de saída."""
     hello = api.hello()
-    log.info("Robô '%s' ligado. Esperando buscas pedidas no sistema (Taxas → Buscar na Prefeitura).", hello.get("name"))
+    log.info("Robô '%s' ligado. Esperando buscas e guias pedidas no sistema (tela Taxas).", hello.get("name"))
     last_hello = time.monotonic()
     backoff = poll_seconds
     while not stop():
         try:
-            data = api.claim()
+            data = api.claim() if guide is not None else api.claim(("consulta",))
             backoff = poll_seconds
         except ApiError as exc:
             if exc.unauthorized:
@@ -88,9 +180,9 @@ def run(api: RobotApi, creds: RobotCredentials, search: SearchFn, poll_seconds: 
             continue
         if data:
             try:
-                process_job(api, creds, data, search)
+                process_job(api, creds, data, search, guide)
             except ApiError as exc:
-                log.warning("Não consegui entregar o resultado (%s). A busca aparecerá como falha.", exc)
+                log.warning("Não consegui entregar o resultado (%s). A tarefa aparecerá como falha.", exc)
             continue
         if once:
             return 0

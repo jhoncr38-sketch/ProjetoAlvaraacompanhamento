@@ -2,7 +2,8 @@
 
 Cada busca abre um navegador novo, sem perfil, cookies ou downloads de outra empresa, e fecha tudo no fim,
 mesmo com erro ou cancelamento. Os elementos são achados por rótulos, nomes e cabeçalhos (selectors.py),
-nunca por posição na tela. O robô nunca paga, parcela, emite guia nem envia nada ao cliente.
+nunca por posição na tela. O robô nunca paga, parcela nem envia nada ao cliente; a guia (guide.py) só sai
+depois de uma prévia confirmada no sistema.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, TypeVar
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PwError
@@ -31,6 +32,8 @@ STEP_EXTRATO = "Lendo o extrato (Extrato/Guia)"
 STEP_IMPORT = "Importando as taxas"
 
 MAX_PAGES = 60
+
+T = TypeVar("T")
 
 
 class PortalError(Exception):
@@ -98,8 +101,12 @@ def _pattern(texts: list[str], ignore_case: bool = True) -> re.Pattern:
     return re.compile("|".join(re.escape(t) for t in texts), re.I if ignore_case else 0)
 
 
-# Avisos de erro do portal (PrimeFaces/Bootstrap). Na tela de acesso, aparecem dentro de .messageheader.
-_ERROR_CSS = ".ui-messages-error, .ui-message-error, .ui-growl-message-error, .alert-danger, .messageheader .ui-messages"
+# Avisos de erro do portal (PrimeFaces/Bootstrap/toastr). Na tela de acesso aparecem dentro de .messageheader; ao
+# pedir a guia, o portal mostrou o erro num aviso flutuante (toastr): "Data do cálculo deve ser um dia útil."
+_ERROR_CSS = (
+    ".ui-messages-error, .ui-message-error, .ui-growl-message-error, .alert-danger, .messageheader .ui-messages, "
+    "#toast-container .toast-error, #toast-container .toast-warning"
+)
 
 # Lê todas as tabelas da página: cabeçalhos e células (texto), inclusive colunas fora da área visível.
 # O portal usa tabelas PrimeFaces "roláveis": um pedaço só com os títulos (sem linhas), outro com os títulos
@@ -483,6 +490,17 @@ class Portal:
 
     # ---------- 4: extrato ----------
     def read_statement(self, job: Job) -> tuple[list[dict], bool, int]:
+        self.open_statement(job)
+        # A tela já abre com "todos os débitos em aberto": o robô lê tudo (sem mexer no filtro do portal)
+        # e fica só com os exercícios pedidos. Uma linha sem exercício segue para o sistema decidir.
+        items, complete, pages = self._read_pages()
+        if job.fiscal_years:
+            wanted = set(job.fiscal_years)
+            items = [i for i in items if i.get("fiscal_year") is None or i["fiscal_year"] in wanted]
+        return items, complete, pages
+
+    def open_statement(self, job: Job) -> None:
+        """Abre "Extrato/Guia" e confere o CNPJ no cabeçalho."""
         self.go(STEP_EXTRATO)
         ex = self.s["extrato"]
         if not self.click_named(ex["menu"], ("link", "menuitem", "button")):
@@ -493,14 +511,6 @@ class Portal:
         self.check_origin()
         if job.cnpj not in parse.cnpjs_in(self.page.inner_text("body")):
             self.fail("o extrato aberto não mostra o CNPJ da empresa no cabeçalho.", NeedsIntervention)
-
-        # A tela já abre com "todos os débitos em aberto": o robô lê tudo (sem mexer no filtro do portal)
-        # e fica só com os exercícios pedidos. Uma linha sem exercício segue para o sistema decidir.
-        items, complete, pages = self._read_pages()
-        if job.fiscal_years:
-            wanted = set(job.fiscal_years)
-            items = [i for i in items if i.get("fiscal_year") is None or i["fiscal_year"] in wanted]
-        return items, complete, pages
 
     def _debts_table(self) -> _Table | None:
         needed = self.s["extrato"]["colunas_obrigatorias"]
@@ -565,18 +575,19 @@ class Portal:
         return items, False, MAX_PAGES
 
 
-def run_search(
+def run_flow(
     pw: Playwright,
     settings: Settings,
-    job: Job,
-    secret: str,
     report: Callable[[str], None],
+    work: Callable[[Portal], "T"],
     *,
     visible: bool = False,
     sel: dict | None = None,
     context_hook: Callable | None = None,
-) -> SearchResult:
-    """Busca o extrato de uma empresa. Levanta PortalError (e subclasses) ou Cancelled."""
+    accept_downloads: bool = False,
+) -> "T":
+    """Abre um navegador novo e anônimo (sem perfil, cookies nem downloads de outra empresa), roda `work` e fecha
+    tudo no fim, mesmo com erro ou cancelamento. Levanta PortalError (e subclasses) ou Cancelled."""
     sel = sel or selectors_module.load()
     browser = pw.chromium.launch(headless=not visible)
     context = None
@@ -585,7 +596,7 @@ def run_search(
         context = browser.new_context(
             locale="pt-BR",
             timezone_id="America/Fortaleza",
-            accept_downloads=False,
+            accept_downloads=accept_downloads,
             service_workers="block",
             viewport={"width": 1366, "height": 900},
         )
@@ -594,11 +605,7 @@ def run_search(
         page = context.new_page()
         page.set_default_timeout(settings.step_timeout_ms)
         portal = Portal(page, settings, sel, report)
-        state = portal.login(job.cnpj, secret)
-        registration = portal.choose_registration(job, state)
-        items, complete, pages = portal.read_statement(job)
-        message = "Sem débitos no extrato" if not items and complete else None
-        return SearchResult(registration=registration, items=items, complete=complete, message=message, pages=pages)
+        return work(portal)
     except PwTimeout as exc:
         raise PortalError("A tela do portal demorou demais para responder (o portal pode ter mudado).", portal.step if portal else None) from exc
     except PwError as exc:
@@ -613,3 +620,26 @@ def run_search(
             browser.close()
         except PwError:
             pass
+
+
+def run_search(
+    pw: Playwright,
+    settings: Settings,
+    job: Job,
+    secret: str,
+    report: Callable[[str], None],
+    *,
+    visible: bool = False,
+    sel: dict | None = None,
+    context_hook: Callable | None = None,
+) -> SearchResult:
+    """Busca o extrato de uma empresa. Levanta PortalError (e subclasses) ou Cancelled."""
+
+    def work(portal: Portal) -> SearchResult:
+        state = portal.login(job.cnpj, secret)
+        registration = portal.choose_registration(job, state)
+        items, complete, pages = portal.read_statement(job)
+        message = "Sem débitos no extrato" if not items and complete else None
+        return SearchResult(registration=registration, items=items, complete=complete, message=message, pages=pages)
+
+    return run_flow(pw, settings, report, work, visible=visible, sel=sel, context_hook=context_hook)

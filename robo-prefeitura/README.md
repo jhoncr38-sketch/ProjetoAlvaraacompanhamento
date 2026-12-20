@@ -3,12 +3,18 @@
 Programa que roda num computador do escritório e busca as taxas das empresas no **Portal THE 4**
 (Extrato/Guia), para a tela **Taxas** do Alexandre Alvarás.
 
-**O que ele faz:** pega a próxima busca pedida no sistema, entra no portal numa sessão nova e anônima,
-escolhe o cadastro **Empresa** certo (CNPJ e inscrição), confere os **Dados Empresa**, lê o **Extrato/Guia**
-(todas as páginas) e entrega os lançamentos ao sistema, que importa ou separa para revisão.
+**O que ele faz:** pega a próxima tarefa pedida no sistema e entra no portal numa sessão nova e anônima.
+Escolhe o cadastro **Empresa** certo (CNPJ e inscrição) e confere os **Dados Empresa**. Depois, conforme a tarefa:
+- **busca:** lê o **Extrato/Guia** (todas as páginas) e entrega os lançamentos ao sistema, que importa ou
+  separa para revisão;
+- **prévia da guia:** marca no extrato só as taxas escolhidas e lê o resumo "Selecionado" (quantidade, total,
+  emolumento). Não emite nada;
+- **emissão da guia** (só depois que alguém confirma a prévia no sistema): faz a prévia de novo e, se os valores
+  forem exatamente os confirmados, clica **uma vez** em "Emitir Guia" e entrega o PDF ao sistema.
 
-**O que ele nunca faz:** pagar, parcelar, emitir guia, marcar como paga, excluir taxa, enviar algo ao
-cliente, contornar CAPTCHA ou tentar de novo uma senha recusada.
+**O que ele nunca faz:** pagar, parcelar, emitir guia sem confirmação, clicar duas vezes em "Emitir Guia",
+clicar em "Extrato Débito", marcar como paga, excluir taxa, enviar algo ao cliente, contornar CAPTCHA ou
+tentar de novo uma senha recusada.
 
 ## Segurança
 
@@ -19,6 +25,26 @@ cliente, contornar CAPTCHA ou tentar de novo uma senha recusada.
 - A senha só é preenchida depois de conferir que a página é `https://portal.teresina.pi.gov.br`.
 - Nada de senha, token, cookies, capturas de tela ou documentos fiscais em logs ou arquivos.
   Log: `%LOCALAPPDATA%\AlvaraRoboPrefeitura\logs\robo.log`.
+- O PDF da guia vai direto da memória para o banco (guardado privado, só a equipe baixa pelo sistema).
+  O download do navegador fica numa pasta temporária, apagada quando a sessão fecha.
+
+## Guia (Etapa 3)
+
+1. Na tela Taxas, alguém escolhe taxas da Prefeitura da **mesma empresa e inscrição** e pede **Emitir guia**.
+2. O robô faz a **prévia** e o sistema mostra o que o portal calculou.
+3. A pessoa confere e confirma. O robô entra de novo, confere se nada mudou e só então clica em "Emitir Guia".
+
+Resultados possíveis:
+- **mudou:** os valores do portal mudaram desde a prévia (juros do dia, por exemplo). Nada foi emitido e
+  aparece uma prévia nova para confirmar;
+- **pendente:** o portal recusou, por exemplo "Data do cálculo deve ser um dia útil.". Nada foi gerado. Em
+  sábado e domingo o robô nem abre o portal para emitir;
+- **incerta:** clicou, mas não chegou o PDF a tempo, ou chegou um arquivo que não é PDF. Alguém confere no
+  portal antes de emitir de novo; o robô nunca clica uma segunda vez sozinho;
+- **conferir:** o PDF chegou, mas o robô não achou nele o CNPJ (ou a inscrição) e o total (ou os códigos). Fica
+  guardado para alguém abrir e aceitar.
+
+Por enquanto, as taxas da guia precisam estar na primeira página do extrato (o portal mostra 100 por página).
 
 ## Uso (dois cliques, nesta pasta)
 
@@ -43,6 +69,9 @@ aparece como esperado, a busca falha com a **etapa** em que parou (Histórico �
 `.venv\Scripts\python.exe -m pytest` — portal simulado em `tests/mock_portal.py` (endereço `.invalid`,
 dados fictícios), inclusive o cenário da gravação: exercício 2026 importa TAXA LICENCA OPERACAO parcela 3
 (R$ 601,50) e TLFF parcela 1 (R$ 148,81), total R$ 750,31; a parcela 4 de 2027 fica de fora.
+A guia é testada em `tests/test_guide_flow.py`: prévia sem clique, emissão com um clique só, valores que
+mudaram, "dia útil", fim de semana, sem resposta, arquivo que não é PDF, PDF em aba nova e cancelamento.
+Nenhum teste fala com o portal de verdade.
 
 ## Homologação com uma empresa autorizada
 
@@ -65,5 +94,13 @@ portal simulado dos testes passou a imitá-la:
 **Ainda não visto no portal real:** o aviso de senha errada (o robô usa o texto que o portal mostrar), a
 paginação do extrato com mais de 100 débitos e a seleção com mais de 10 cadastros.
 
-**Para a etapa 3:** num sábado, o portal respondeu "Data do cálculo deve ser um dia útil." ao pedir a guia.
-A emissão de guia (PDF) não está neste robô.
+**Para a etapa 3:** num sábado, o portal respondeu "Data do cálculo deve ser um dia útil." (aviso flutuante,
+toastr) ao pedir a guia. As telas guardadas mostram que:
+- a linha "Selecionado: N débitos / Qtd Guias / Vlr Emolumento" só aparece com alguma linha marcada;
+- a linha marcada fica com `aria-selected="true"`;
+- "Emitir Guia" processa em segundo plano e depois aperta um botão escondido de download (`btnDownloadArquivo`).
+
+**Falta ver num dia útil:** o PDF de verdade (nome, se vem como download ou numa aba, e o que vem escrito
+nele) e se aparece alguma pergunta antes do PDF. Até lá, uma emissão real pode terminar como "incerta"
+ou "conferir", nunca com dois cliques. Para essa calibragem: rode `calibrar-robo`, marque **uma** taxa,
+clique você mesmo em "Emitir Guia" e guarde as telas que aparecerem.

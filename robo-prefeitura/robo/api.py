@@ -59,8 +59,9 @@ class RobotApi:
     def hello(self) -> dict:
         return self._with_token("robot_hello", {})
 
-    def claim(self) -> dict | None:
-        return self._with_token("robot_claim_portal_job", {})
+    def claim(self, kinds: tuple[str, ...] = ("consulta", "previa_guia", "emissao_guia")) -> dict | None:
+        """Próxima tarefa da fila: busca no extrato, prévia da guia ou emissão da guia."""
+        return self._with_token("robot_claim_portal_job", {"p_kinds": list(kinds)})
 
     def step(self, job_id: str, step: str) -> bool:
         """Informa a etapa; devolve True se pediram para cancelar."""
@@ -86,5 +87,30 @@ class RobotApi:
                 "p_registration": registration,
                 "p_items": items,
                 "p_complete": complete,
+            },
+        )
+
+    def finish_guide(
+        self,
+        job_id: str,
+        outcome: str,
+        message: str | None = None,
+        failed_step: str | None = None,
+        preview: dict | None = None,
+        pdf_base64: str | None = None,
+        file_name: str | None = None,
+        checks: dict | None = None,
+    ) -> dict:
+        return self._with_token(
+            "robot_finish_guide_job",
+            {
+                "p_job_id": job_id,
+                "p_outcome": outcome,
+                "p_message": message,
+                "p_failed_step": failed_step,
+                "p_preview": preview,
+                "p_pdf_base64": pdf_base64,
+                "p_file_name": file_name,
+                "p_checks": checks,
             },
         )

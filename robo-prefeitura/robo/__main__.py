@@ -42,7 +42,7 @@ def cmd_activate(code: str | None) -> int:
 def cmd_run(visible: bool, once: bool) -> int:
     from playwright.sync_api import sync_playwright
 
-    from . import portal, worker
+    from . import guide, portal, worker
 
     log = setup()
     settings = get_settings()
@@ -57,8 +57,11 @@ def cmd_run(visible: bool, once: bool) -> int:
         def search(job, secret, report):
             return portal.run_search(pw, settings, job, secret, report, visible=visible)
 
+        def make_guide(job, secret, report):
+            return guide.run_guide(pw, settings, job, secret, report, visible=visible)
+
         try:
-            return worker.run(api, creds, search, settings.poll_seconds, once=once)
+            return worker.run(api, creds, search, settings.poll_seconds, once=once, guide=make_guide)
         except KeyboardInterrupt:
             log.info("Robô desligado.")
             return 0
