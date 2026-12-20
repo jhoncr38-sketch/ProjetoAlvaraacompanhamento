@@ -11,6 +11,9 @@ import type {
   FeeReview,
   PortalFeeItem,
   PortalFeeJob,
+  PortalGuide,
+  PortalGuideItem,
+  PortalGuidePreview,
   PortalRobot,
   CompanyLicense,
   IntegrationProvider,
@@ -297,6 +300,7 @@ export const toFee = (r: Row): CompanyFee => ({
   daysOverdue: r.days_overdue ?? null,
   municipalStatus: r.municipal_status ?? null,
   portalUpdatedAt: r.portal_updated_at ?? null,
+  portalGuideId: r.portal_guide_id ?? null,
 })
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v))
@@ -348,6 +352,8 @@ export const toPortalJob = (r: Row): PortalFeeJob => ({
   id: r.id,
   batchId: r.batch_id,
   companyId: r.company_id,
+  kind: r.kind ?? 'consulta',
+  guideId: r.guide_id ?? null,
   fiscalYears: r.fiscal_years,
   status: r.status,
   step: r.step,
@@ -370,6 +376,52 @@ export const toPortalJob = (r: Row): PortalFeeJob => ({
   createdAt: r.created_at,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
+})
+
+const toGuideItem = (r: Row): PortalGuideItem => ({
+  feeId: r.fee_id,
+  taxName: r.tax_name ?? null,
+  fiscalYear: r.fiscal_year ?? null,
+  installment: r.installment === null || r.installment === undefined ? null : String(r.installment),
+  entryCode: r.entry_code ?? null,
+  dueDate: r.due_date ?? null,
+  total: num(r.total),
+})
+
+/** Prévia gravada pelo robô (chaves snake_case, valores em texto "1234.56"). */
+export function toGuidePreview(r: Row | null): PortalGuidePreview | null {
+  if (!r || !Array.isArray(r.items)) return null
+  const s = r.summary ?? {}
+  return {
+    items: r.items.map((i: Row) => ({ ...toGuideItem(i), updatedAmount: num(i.updated_amount), chargesAmount: num(i.charges_amount), municipalStatus: i.municipal_status ?? null })),
+    count: Number(s.count ?? r.items.length),
+    guides: s.guides === null || s.guides === undefined ? null : Number(s.guides),
+    emolument: num(s.emolument),
+    total: num(s.total),
+    rowsTotal: num(s.rows_total),
+    includesEmolument: typeof s.includes_emolument === 'boolean' ? s.includes_emolument : null,
+    readAt: r.read_at ?? null,
+  }
+}
+
+export const toPortalGuide = (r: Row): PortalGuide => ({
+  id: r.id,
+  companyId: r.company_id,
+  municipalRegistration: r.municipal_registration ?? '',
+  status: r.status,
+  feeIds: r.fee_ids ?? [],
+  items: (r.items ?? []).map(toGuideItem),
+  preview: toGuidePreview(r.preview),
+  message: r.message ?? null,
+  fileName: r.file_name ?? null,
+  fileSize: r.file_size === null || r.file_size === undefined ? null : Number(r.file_size),
+  checksOk: r.checks && typeof r.checks.ok === 'boolean' ? r.checks.ok : null,
+  requestedBy: r.requested_by ?? null,
+  confirmedBy: r.confirmed_by ?? null,
+  confirmedAt: r.confirmed_at ?? null,
+  emittedAt: r.emitted_at ?? null,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
 })
 
 export const toFeeReview = (r: Row): FeeReview => ({

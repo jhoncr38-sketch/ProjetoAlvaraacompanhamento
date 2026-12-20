@@ -135,9 +135,9 @@ describe('busca de taxas na Prefeitura (demonstração, robô simulado)', () => 
     expect(updated).toMatchObject({ status: 'enviada', notes: 'WhatsApp', amount: fee.amount, dueDate: fee.dueDate, description: fee.description })
   })
 
-  it('dados salvos na versão 7 ganham a busca na Prefeitura sem perder nada', async () => {
+  it('dados salvos na versão 7 ganham a busca e as guias da Prefeitura sem perder nada', async () => {
     const legacy = createDemoDatabase(TODAY) as unknown as Record<string, unknown>
-    for (const key of ['portalRobots', 'portalAccess', 'portalJobs', 'feeReviews', 'demoPortalCaptcha']) delete legacy[key]
+    for (const key of ['portalRobots', 'portalAccess', 'portalJobs', 'feeReviews', 'demoPortalCaptcha', 'portalGuides', 'portalGuideFiles']) delete legacy[key]
     legacy.companies = (legacy.companies as Record<string, unknown>[]).map(({ municipalRegistration: _m, ...c }) => c)
     ;(legacy.companies as { legalName: string }[])[0]!.legalName = 'Empresa Alterada Pelo Usuário'
     legacy.version = 7
@@ -148,6 +148,72 @@ describe('busca de taxas na Prefeitura (demonstração, robô simulado)', () => 
     expect((await upgraded.portal.listRobots()).length).toBe(1)
     expect((await upgraded.portal.listAccess()).length).toBeGreaterThan(0)
     expect((await upgraded.fees.list()).every((f) => f.origin === 'manual')).toBe(true)
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(8)
+    expect(await upgraded.portal.listGuides()).toEqual([])
+    expect((await upgraded.fees.list()).every((f) => f.portalGuideId === null)).toBe(true)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(9)
+  })
+})
+
+describe('guia da Prefeitura (demonstração, robô simulado)', () => {
+  async function prefeituraFees(day: string) {
+    ds = createMockDataSource({ latencyMs: 0, storage: null, today: () => day, robotStepMs: 0 })
+    const [companyId] = await readyCompanies()
+    await waitBatch(await ds.portal.requestJobs([companyId!], [2026]))
+    return (await ds.fees.list({ companyId })).filter((f) => f.origin === 'prefeitura')
+  }
+
+  async function waitGuide(id: string, status: string) {
+    await vi.waitFor(
+      async () => expect((await ds.portal.listGuides()).find((g) => g.id === id)?.status).toBe(status),
+      { timeout: 4000, interval: 20 },
+    )
+    return (await ds.portal.listGuides()).find((g) => g.id === id)!
+  }
+
+  it('prévia, confirmação e PDF ligado às taxas; a situação das taxas não muda', async () => {
+    const fees = await prefeituraFees('2026-12-21') // segunda-feira
+    const ids = fees.slice(0, 2).map((f) => f.id)
+    const guideId = await ds.portal.requestGuide(ids)
+    const preview = await waitGuide(guideId, 'aguardando_confirmacao')
+    expect(preview.preview).toMatchObject({ count: 2, emolument: 3.88 })
+    expect(preview.preview!.rowsTotal).toBeCloseTo(fees[0]!.amount! + fees[1]!.amount!, 2)
+
+    await ds.portal.confirmGuide(guideId)
+    const done = await waitGuide(guideId, 'emitida')
+    expect(done).toMatchObject({ checksOk: true })
+    const file = await ds.portal.getGuideFile(guideId)
+    expect(atob(file.contentBase64).startsWith('%PDF-')).toBe(true)
+    const after = await ds.fees.list({ companyId: fees[0]!.companyId })
+    expect(after.filter((f) => ids.includes(f.id)).every((f) => f.portalGuideId === guideId && f.status === 'a_enviar')).toBe(true)
+    // Emitida não trava: dá para pedir outra guia das mesmas taxas (ex.: guia vencida).
+    await expect(ds.portal.requestGuide(ids)).resolves.toBeTruthy()
+  })
+
+  it('no sábado a emissão fica "Não emitida" sem abrir o portal; conferir de novo refaz a prévia', async () => {
+    const fees = await prefeituraFees('2026-12-19')
+    const guideId = await ds.portal.requestGuide([fees[0]!.id])
+    await waitGuide(guideId, 'aguardando_confirmacao')
+    await ds.portal.confirmGuide(guideId)
+    const pending = await waitGuide(guideId, 'pendente')
+    expect(pending.message).toMatch(/sábado/)
+    await expect(ds.portal.getGuideFile(guideId)).rejects.toThrow(/não tem PDF/)
+    await ds.portal.recheckGuide(guideId)
+    await waitGuide(guideId, 'aguardando_confirmacao')
+  })
+
+  it('travas: taxa manual, empresas diferentes, taxa paga e taxa já numa guia em uso', async () => {
+    const fees = await prefeituraFees('2026-12-21')
+    const all = await ds.fees.list()
+    const manual = all.find((f) => f.origin === 'manual')!
+    await expect(ds.portal.requestGuide([manual.id])).rejects.toThrow(/extrato da Prefeitura/)
+    const otherCompany = all.find((f) => f.companyId !== fees[0]!.companyId)!
+    await expect(ds.portal.requestGuide([fees[0]!.id, otherCompany.id])).rejects.toThrow(/mesma empresa/)
+
+    const guideId = await ds.portal.requestGuide([fees[0]!.id])
+    await waitGuide(guideId, 'aguardando_confirmacao')
+    await expect(ds.portal.requestGuide([fees[0]!.id])).rejects.toThrow(/guia em andamento/)
+    await ds.portal.cancelGuide(guideId)
+    expect((await ds.portal.listGuides()).find((g) => g.id === guideId)?.status).toBe('cancelada')
+    await expect(ds.portal.cancelGuide(guideId)).rejects.toThrow(/já terminou/)
   })
 })

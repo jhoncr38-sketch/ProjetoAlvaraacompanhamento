@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createMockDataSource } from '@/data/mock/mock-data-source'
 import { createDemoDatabase } from '@/data/mock/demo-seed'
+import { MOCK_DB_VERSION } from '@/data/mock/mock-db'
 import type { CatalogSnapshot, DataSource } from '@/data/types'
 import { DEMO_CITY } from '@/config/simulation'
 import { planCompanyChanges, toAppliedChanges } from '@/domain/simulation/apply'
@@ -386,7 +387,7 @@ describe('atualização dos dados de demonstração', () => {
     expect(rules.classifications).toHaveLength(9)
     expect(rules.legislations.some((l) => l.title.includes('EXEMPLO FICTÍCIO'))).toBe(true)
     expect(rules.annexes.length).toBeGreaterThan(0)
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(8)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(MOCK_DB_VERSION)
   })
 
   it('versão 6: ganha os setores novos e a lista de taxas, sem mexer nas empresas nem no catálogo existente', async () => {
@@ -419,7 +420,7 @@ describe('atualização dos dados de demonstração', () => {
     expect(cat.sectorLicenseRules.some((r) => r.sectorId === transporte.id && r.licenseTypeId === antt.id)).toBe(true)
     expect(cat.cnaes.some((c) => c.code === '4930202')).toBe(true)
     expect(await upgraded.fees.list()).toEqual([])
-    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(8)
+    expect(JSON.parse(store.get('alexandre-alvaras:demo-db')!).version).toBe(MOCK_DB_VERSION)
   })
 
   it('versão 5: só liga a coluna da Acessibilidade e preserva as importações já aprovadas', async () => {

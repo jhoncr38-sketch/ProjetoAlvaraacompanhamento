@@ -6,7 +6,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/States'
 import { Table, TableFrame, TD, TH, THead, TR } from '@/components/ui/Table'
 import { formatDateTime } from '@/domain/format'
-import { fiscalYearsLabel } from '@/domain/portal-fees'
+import { portalJobTaskLabel } from '@/domain/portal-fees'
 import { JobDetail, JobStatusBadge } from '@/features/fees/portal/PortalSearchModal'
 import { useCompanies, usePortalJobs, useUsers } from '@/hooks/queries'
 
@@ -19,7 +19,7 @@ function normalize(s: string) {
     .toLowerCase()
 }
 
-/** Todas as buscas de taxas no portal da Prefeitura: quem pediu, quando, e o que aconteceu. */
+/** Tudo o que o robô fez no portal da Prefeitura (buscas e guias): quem pediu, quando, e o que aconteceu. */
 export function PortalJobsHistory() {
   const { data: jobs, isLoading, error, refetch } = usePortalJobs({})
   const { data: companies } = useCompanies()
@@ -62,7 +62,7 @@ export function PortalJobsHistory() {
       ) : isLoading ? (
         <LoadingState />
       ) : pageRows.length === 0 ? (
-        <EmptyState icon={Landmark} title="Nenhuma busca na Prefeitura" description="As buscas feitas pelo botão “Buscar na Prefeitura” aparecem aqui." />
+        <EmptyState icon={Landmark} title="Nenhuma busca na Prefeitura" description="As buscas pelo botão “Buscar na Prefeitura” e as guias emitidas pelo robô aparecem aqui." />
       ) : (
         <TableFrame className="mt-3">
           <Table className="text-[12.5px]">
@@ -70,7 +70,7 @@ export function PortalJobsHistory() {
               <tr className="h-[36px]">
                 <TH>Data e hora</TH>
                 <TH>Empresa</TH>
-                <TH>Exercícios</TH>
+                <TH>Tarefa</TH>
                 <TH>Pedida por</TH>
                 <TH>Situação</TH>
                 <TH>Resultado</TH>
@@ -91,7 +91,7 @@ export function PortalJobsHistory() {
                         '—'
                       )}
                     </TD>
-                    <TD className="whitespace-nowrap">{fiscalYearsLabel(j.fiscalYears)}</TD>
+                    <TD className="whitespace-nowrap">{portalJobTaskLabel(j)}</TD>
                     <TD className="whitespace-nowrap">{(j.requestedBy && userBy.get(j.requestedBy)?.fullName) || '—'}</TD>
                     <TD>
                       <JobStatusBadge status={j.status} />
@@ -108,7 +108,7 @@ export function PortalJobsHistory() {
       )}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-[12px] text-ink-soft">
-          {rows.length} {rows.length === 1 ? 'busca' : 'buscas'}
+          {rows.length} {rows.length === 1 ? 'tarefa' : 'tarefas'}
         </p>
         <Pagination page={current} totalPages={totalPages} onChange={setPage} />
       </div>

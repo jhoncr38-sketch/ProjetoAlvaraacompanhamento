@@ -25,6 +25,7 @@ import {
   toFee,
   toFeeReview,
   toPortalAccess,
+  toPortalGuide,
   toPortalJob,
   toPortalRobot,
   toLicense,
@@ -504,6 +505,31 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
       },
       async resolveReview(id, action) {
         return toFeeReview(await runOne(sb.rpc('resolve_fee_review', { p_review_id: id, p_action: action }).single()))
+      },
+      async listGuides(filter = {}) {
+        // Sem o PDF (fica numa tabela à parte, só pela função get_portal_guide_file).
+        let q = sb.from('portal_guides').select('*').order('created_at', { ascending: false }).limit(300)
+        if (filter.companyId) q = q.eq('company_id', filter.companyId)
+        return ((await run(q)) as Row[]).map(toPortalGuide)
+      },
+      async requestGuide(feeIds) {
+        return (await run(sb.rpc('request_portal_guide', { p_fee_ids: feeIds }))) as string
+      },
+      async confirmGuide(guideId) {
+        await run(sb.rpc('confirm_portal_guide', { p_guide_id: guideId }))
+      },
+      async recheckGuide(guideId) {
+        await run(sb.rpc('recheck_portal_guide', { p_guide_id: guideId }))
+      },
+      async cancelGuide(guideId) {
+        await run(sb.rpc('cancel_portal_guide', { p_guide_id: guideId }))
+      },
+      async acceptGuide(guideId) {
+        await run(sb.rpc('accept_portal_guide', { p_guide_id: guideId }))
+      },
+      async getGuideFile(guideId) {
+        const r = (await run(sb.rpc('get_portal_guide_file', { p_guide_id: guideId }))) as { file_name: string; content: string }
+        return { fileName: r.file_name, contentBase64: r.content }
       },
     },
 

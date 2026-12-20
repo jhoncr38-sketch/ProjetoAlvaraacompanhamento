@@ -266,6 +266,8 @@ export interface CompanyFee {
   daysOverdue: number | null
   municipalStatus: string | null
   portalUpdatedAt: ISODateTime | null
+  /** Guia emitida pelo robô na Prefeitura que inclui esta taxa (a mais recente). */
+  portalGuideId: UUID | null
 }
 
 /** Uma linha do extrato da Prefeitura, como o robô leu (valores em reais, datas de calendário). */
@@ -324,10 +326,16 @@ export interface PortalImportResult {
   complete: boolean
 }
 
+/** Tarefa da fila do robô: busca no extrato, prévia da guia ou emissão da guia. */
+export type PortalJobKind = 'consulta' | 'previa_guia' | 'emissao_guia'
+
 export interface PortalFeeJob {
   id: UUID
   batchId: UUID
   companyId: UUID
+  kind: PortalJobKind
+  /** Guia da tarefa (prévia ou emissão). */
+  guideId: UUID | null
   /** `null` = todos os exercícios. */
   fiscalYears: number[] | null
   status: PortalJobStatus
@@ -342,6 +350,70 @@ export interface PortalFeeJob {
   createdAt: ISODateTime
   startedAt: ISODateTime | null
   finishedAt: ISODateTime | null
+}
+
+/**
+ * Guia da Prefeitura emitida pelo robô (Etapa 3): prévia no portal → confirmação → um clique em "Emitir Guia".
+ * conferindo/emitindo = robô trabalhando; aguardando_confirmacao = prévia pronta; emitida/conferir = PDF guardado
+ * ("conferir": o robô não conseguiu conferir o conteúdo); pendente = o portal recusou (nada foi gerado);
+ * incerta = clicou e não ficou claro se saiu (conferir no portal antes de emitir de novo).
+ */
+export type PortalGuideStatus =
+  | 'conferindo'
+  | 'aguardando_confirmacao'
+  | 'emitindo'
+  | 'emitida'
+  | 'conferir'
+  | 'pendente'
+  | 'incerta'
+  | 'falhou'
+  | 'cancelada'
+
+/** Uma taxa da guia como está no sistema (no pedido). */
+export interface PortalGuideItem {
+  feeId: UUID
+  taxName: string | null
+  fiscalYear: number | null
+  installment: string | null
+  entryCode: string | null
+  dueDate: ISODate | null
+  /** Valor no sistema quando a guia foi pedida. */
+  total: number | null
+}
+
+/** O que o portal mostrou na prévia (valores do dia). */
+export interface PortalGuidePreview {
+  items: (PortalGuideItem & { updatedAmount: number | null; chargesAmount: number | null; municipalStatus: string | null })[]
+  count: number
+  guides: number | null
+  emolument: number | null
+  /** Total do resumo "Selecionado". */
+  total: number | null
+  /** Soma das linhas marcadas (sem o emolumento). */
+  rowsTotal: number | null
+  includesEmolument: boolean | null
+  readAt: ISODateTime | null
+}
+
+export interface PortalGuide {
+  id: UUID
+  companyId: UUID
+  municipalRegistration: string
+  status: PortalGuideStatus
+  feeIds: UUID[]
+  items: PortalGuideItem[]
+  preview: PortalGuidePreview | null
+  message: string | null
+  fileName: string | null
+  fileSize: number | null
+  /** O robô conferiu o PDF (CNPJ/inscrição e total ou códigos)? */
+  checksOk: boolean | null
+  requestedBy: UUID | null
+  confirmedBy: UUID | null
+  confirmedAt: ISODateTime | null
+  emittedAt: ISODateTime | null
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
 }
 
 export type FeeReviewKind = 'tributo_desconhecido' | 'identificador_insuficiente' | 'possivel_duplicidade' | 'sumiu_do_extrato' | 'valor_alterado_apos_envio'

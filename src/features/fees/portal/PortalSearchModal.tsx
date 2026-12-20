@@ -59,13 +59,13 @@ export function JobDetail({ job }: { job: PortalFeeJob }) {
 }
 
 /** Busca parada na fila porque o robô do escritório está desligado (ou nem foi ativado). */
-export function RobotOfflineNotice({ robot }: { robot: PortalRobot | undefined }) {
+export function RobotOfflineNotice({ robot, what = 'a busca' }: { robot: PortalRobot | undefined; what?: string }) {
   return (
     <p role="alert" className="flex items-start gap-2 rounded-xl border border-[#f3d98a] bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden />
       {robot ? (
         <span>
-          <strong className="font-semibold">O robô está desligado</strong>: a busca só começa quando ele ligar. No computador do escritório, abra a
+          <strong className="font-semibold">O robô está desligado</strong>: {what} só começa quando ele ligar. No computador do escritório, abra a
           pasta <strong className="font-semibold">robo-prefeitura</strong> e dê dois cliques em{' '}
           <strong className="font-semibold">acompanhar-robo</strong> (ou iniciar-robo). Deixe a janela aberta.
         </span>

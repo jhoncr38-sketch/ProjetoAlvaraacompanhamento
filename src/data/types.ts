@@ -33,6 +33,7 @@ import type {
   FeeReviewAction,
   FeeReviewStatus,
   PortalFeeJob,
+  PortalGuide,
   PortalRobot,
   CompanyStatus,
   ConsultationType,
@@ -248,6 +249,20 @@ export interface PortalRepository {
   cancelBatch(batchId: string): Promise<number>
   listReviews(filter?: { companyId?: string; status?: FeeReviewStatus }): Promise<FeeReview[]>
   resolveReview(id: string, action: FeeReviewAction): Promise<FeeReview>
+  /** Guias da Prefeitura (mais recentes primeiro). */
+  listGuides(filter?: { companyId?: string }): Promise<PortalGuide[]>
+  /** Pede a prévia de uma guia com taxas da Prefeitura da mesma empresa e inscrição. Devolve a guia. */
+  requestGuide(feeIds: string[]): Promise<string>
+  /** Confirma a prévia: o robô confere de novo e clica uma vez em "Emitir Guia". */
+  confirmGuide(guideId: string): Promise<void>
+  /** Nova prévia (guia pendente, que falhou ou com prévia antiga). */
+  recheckGuide(guideId: string): Promise<void>
+  /** Cancela (ou encerra uma guia "incerta" depois de conferir no portal). */
+  cancelGuide(guideId: string): Promise<void>
+  /** PDF que o robô não conseguiu conferir: alguém abriu e aceitou. */
+  acceptGuide(guideId: string): Promise<void>
+  /** PDF da guia (base64). */
+  getGuideFile(guideId: string): Promise<{ fileName: string; contentBase64: string }>
 }
 
 export interface AlertRepository {

@@ -7,6 +7,7 @@ import type {
   PortalFeeItem,
   PortalFeeJob,
   PortalImportResult,
+  PortalJobKind,
   PortalJobStatus,
   PortalRobot,
 } from './types'
@@ -54,6 +55,17 @@ export const PORTAL_JOB_STATUS_LABEL: Record<PortalJobStatus, string> = {
   concluida: 'Concluída',
   falhou: 'Falhou',
   cancelada: 'Cancelada',
+}
+
+export const PORTAL_JOB_KIND_LABEL: Record<PortalJobKind, string> = {
+  consulta: 'Busca no extrato',
+  previa_guia: 'Prévia da guia',
+  emissao_guia: 'Emissão da guia',
+}
+
+/** "Busca no extrato · 2026" ou "Emissão da guia". */
+export function portalJobTaskLabel(job: Pick<PortalFeeJob, 'kind' | 'fiscalYears'>): string {
+  return job.kind === 'consulta' ? `${PORTAL_JOB_KIND_LABEL.consulta} · ${fiscalYearsLabel(job.fiscalYears)}` : PORTAL_JOB_KIND_LABEL[job.kind]
 }
 
 export const PORTAL_ACCESS_LABEL: Record<PortalAccessStatus, string> = {

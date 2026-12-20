@@ -1,12 +1,13 @@
 import { deserializeDb, serializeDb } from './compact-storage'
 import type { AlertDraft } from '@/domain/alert-rules'
 import { todayISO } from '@/domain/dates'
-import { feeDatesError } from '@/domain/fees'
+import { feeDatesError, formatMoney } from '@/domain/fees'
 import { DEFAULT_PORTAL_TAX_NAMES, importSummary, isJobActive, normalizeRegistration, planPortalImport, portalFeeFields, portalFeeLabel, searchBlockReason } from '@/domain/portal-fees'
 import { formatCnae, normalizeCnae } from '@/domain/format'
-import { normalizeCnpj } from '@/domain/cnpj'
+import { formatCnpj, normalizeCnpj } from '@/domain/cnpj'
 import { can, type Permission } from '@/domain/permissions'
-import type { Alert, AuditLog, Company, CompanyLicense, FeeReview, LicenseConsultation, PortalFeeItem, PortalFeeJob, UserProfile, UserRole } from '@/domain/types'
+import type { Alert, AuditLog, Company, CompanyLicense, FeeReview, LicenseConsultation, PortalFeeItem, PortalFeeJob, PortalGuide, PortalGuidePreview, UserProfile, UserRole } from '@/domain/types'
+import { GUIDE_STATUS_LABEL, guideHasFile, isGuideOpen } from '@/domain/portal-guides'
 import { AppError } from '../errors'
 import type {
   AlertFilter,
@@ -19,7 +20,7 @@ import type {
   FeeInput,
   SearchResult,
 } from '../types'
-import { addPortalDemo, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
+import { addGuideDemo, addPortalDemo, demoGuidePdf, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
 import { addMissingCatalog, createDemoDatabase } from './demo-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
 import { createMockSimulationRepository } from './mock-simulation-repository'
@@ -99,6 +100,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         if (parsed.version === 6) parsed = { ...addMissingCatalog(parsed), fees: parsed.fees ?? [], version: 7 }
         // v7 → v8: busca de taxas na Prefeitura (inscrição municipal, acessos, buscas e revisão).
         if (parsed.version === 7) parsed = { ...addPortalDemo(parsed), version: 8 }
+        // v8 → v9: guias da Prefeitura (começa sem nenhuma).
+        if (parsed.version === 8) parsed = { ...addGuideDemo(parsed), version: 9 }
         if (parsed.version === MOCK_DB_VERSION) return parsed
       }
     } catch {
@@ -283,6 +286,7 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
       dataUrl: null,
       ...portalFeeFields(item),
       portalUpdatedAt: now,
+      portalGuideId: null,
     }
     db.fees.unshift(fee)
     audit({ action: 'insert', tableName: 'company_fees', recordId: fee.id, companyId, oldValues: null, newValues: { descricao: fee.description, valor: fee.amount, vencimento: fee.dueDate, origem: 'prefeitura' } })
@@ -378,6 +382,125 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     }
   }
 
+  function findGuide(id: string): PortalGuide {
+    const guide = db.portalGuides.find((g) => g.id === id)
+    if (!guide) throw new AppError('NOT_FOUND', 'Guia não encontrada.')
+    return guide
+  }
+
+  /** Mesmas travas do banco: senha configurada e aceita, e o robô livre para esta empresa. */
+  function checkGuideCompany(companyId: string) {
+    const company = findCompany(companyId)
+    const status = db.portalAccess.find((a) => a.companyId === companyId)?.status
+    if (!status || status === 'sem_senha') throw new AppError('VALIDATION', `A empresa ${company.legalName} não tem a senha da Prefeitura configurada.`)
+    if (status === 'senha_recusada') throw new AppError('VALIDATION', `A Prefeitura recusou a senha de ${company.legalName}. Troque a senha antes de emitir a guia.`)
+    if (db.portalJobs.some((j) => j.companyId === companyId && isJobActive(j.status)))
+      throw new AppError('CONFLICT', `O robô já está trabalhando para ${company.legalName} (busca ou guia). Espere terminar.`)
+  }
+
+  function queueGuideJob(guide: PortalGuide, kind: 'previa_guia' | 'emissao_guia') {
+    db.portalJobs.push({
+      id: uid(),
+      batchId: uid(),
+      companyId: guide.companyId,
+      kind,
+      guideId: guide.id,
+      fiscalYears: null,
+      status: 'na_fila',
+      step: null,
+      message: null,
+      failedStep: null,
+      municipalRegistration: guide.municipalRegistration,
+      result: null,
+      cancelRequested: false,
+      requestedBy: currentUser().id,
+      createdAt: nowISO(),
+      startedAt: null,
+      finishedAt: null,
+    })
+    persist()
+    kickRobot()
+  }
+
+  // --- Guias (demonstração): o robô simulado marca as taxas, lê a prévia e "emite" um PDF fictício ----------
+  const GUIDE_STEPS = [...ROBOT_STEPS.slice(0, 4), 'Marcando os lançamentos da guia'] as const
+  const EMIT_STEPS = ['Conferindo os valores com a prévia confirmada', 'Emitindo a guia (um clique)', 'Guardando o PDF da guia'] as const
+  const DEMO_EMOLUMENT = 3.88
+
+  function guidePreviewNow(guide: PortalGuide): PortalGuidePreview {
+    const items = guide.items.map((it) => {
+      const fee = db.fees.find((f) => f.id === it.feeId)
+      return { ...it, total: fee?.amount ?? it.total, updatedAmount: fee?.updatedAmount ?? null, chargesAmount: fee?.chargesAmount ?? null, municipalStatus: fee?.municipalStatus ?? null }
+    })
+    const rowsTotal = Math.round(items.reduce((s, i) => s + (i.total ?? 0), 0) * 100) / 100
+    return { items, count: items.length, guides: 1, emolument: DEMO_EMOLUMENT, total: rowsTotal, rowsTotal, includesEmolument: false, readAt: nowISO() }
+  }
+
+  function finishGuide(job: PortalFeeJob, guide: PortalGuide, status: PortalGuide['status'], message: string | null, jobStatus: PortalFeeJob['status'] = 'concluida', jobMessage?: string) {
+    Object.assign(guide, { status, message, updatedAt: nowISO() })
+    finishJob(job, jobStatus, jobMessage ?? message ?? GUIDE_STATUS_LABEL[status], jobStatus === 'falhou' ? job.step : null)
+  }
+
+  async function processGuideJob(jobId: string) {
+    const job = db.portalJobs.find((j) => j.id === jobId)
+    const guide = db.portalGuides.find((g) => g.id === job?.guideId)
+    if (!job || !guide) return
+    Object.assign(job, { status: 'em_andamento', startedAt: nowISO() })
+    persist()
+    const company = db.companies.find((c) => c.id === job.companyId)
+    const emission = job.kind === 'emissao_guia'
+    const weekday = new Date(`${today()}T12:00:00Z`).getUTCDay()
+    if (emission && (weekday === 0 || weekday === 6)) {
+      return finishGuide(job, guide, 'pendente', `Hoje é ${weekday === 0 ? 'domingo' : 'sábado'}: o portal só emite guia em dia útil. Peça de novo num dia útil.`)
+    }
+    for (const step of emission ? [...GUIDE_STEPS, ...EMIT_STEPS] : GUIDE_STEPS) {
+      const current = db.portalJobs.find((j) => j.id === jobId)
+      if (!current) return
+      if (current.cancelRequested && step !== 'Guardando o PDF da guia') return finishGuide(current, guide, 'cancelada', 'Cancelada', 'cancelada', 'Cancelada durante a tarefa')
+      current.step = step
+      persist()
+      await sleep(robotStepMs)
+      if (!company) return finishGuide(current, guide, 'falhou', 'Empresa não encontrada.', 'falhou')
+      if (step === ROBOT_STEPS[1] && db.demoPortalCaptcha.includes(company.id)) {
+        return finishGuide(current, guide, 'falhou', 'Intervenção necessária: o portal pediu uma verificação (CAPTCHA).', 'falhou')
+      }
+      if (step === 'Marcando os lançamentos da guia') {
+        const preview = guidePreviewNow(guide)
+        if (!emission) {
+          Object.assign(guide, { preview, status: 'aguardando_confirmacao', message: null, updatedAt: nowISO() })
+          return finishJob(current, 'concluida', 'Prévia conferida no portal')
+        }
+        const before = guide.preview
+        const changed = !before || before.total !== preview.total || before.emolument !== preview.emolument || before.items.some((i, k) => i.total !== preview.items[k]?.total)
+        if (changed) {
+          Object.assign(guide, { preview, status: 'aguardando_confirmacao', confirmedBy: null, confirmedAt: null, message: 'Os valores mudaram no portal: confira a prévia nova e confirme de novo.', updatedAt: nowISO() })
+          return finishJob(current, 'concluida', 'Valores mudaram no portal: nada foi emitido')
+        }
+      }
+      if (step === 'Guardando o PDF da guia') {
+        const p = guide.preview!
+        const total = (p.rowsTotal ?? 0) + (p.emolument ?? 0)
+        const pdf = demoGuidePdf([
+          'DEMONSTRACAO - NAO E UMA GUIA DE VERDADE',
+          company.legalName,
+          `CNPJ ${formatCnpj(company.cnpj)}  Inscricao ${guide.municipalRegistration}`,
+          ...p.items.map((i) => `${i.taxName ?? 'Taxa'} ${i.fiscalYear ?? ''} parc ${i.installment ?? ''} cod ${i.entryCode ?? ''}: ${formatMoney(i.total)}`),
+          `Emolumento: ${formatMoney(p.emolument)}   Total: ${formatMoney(total)}`,
+        ])
+        db.portalGuideFiles[guide.id] = pdf
+        Object.assign(guide, {
+          fileName: `guia-prefeitura-${guide.municipalRegistration || 'empresa'}-${today()}.pdf`,
+          fileSize: Math.round((pdf.length * 3) / 4),
+          checksOk: true,
+          emittedAt: nowISO(),
+        })
+        for (const fee of db.fees) if (guide.feeIds.includes(fee.id)) fee.portalGuideId = guide.id
+        audit({ action: 'update', tableName: 'portal_guides', recordId: guide.id, companyId: guide.companyId, oldValues: { situacao: 'emitindo' }, newValues: { situacao: 'emitida' } })
+        return finishGuide(current, guide, 'emitida', null, 'concluida', 'Guia emitida')
+      }
+    }
+  }
+
   function kickRobot() {
     if (robotBusy) return
     robotBusy = true
@@ -386,7 +509,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         for (;;) {
           const next = db.portalJobs.filter((j) => j.status === 'na_fila').sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
           if (!next) break
-          await processJob(next.id)
+          if (next.kind === 'consulta') await processJob(next.id)
+          else await processGuideJob(next.id)
         }
       } finally {
         robotBusy = false
@@ -913,6 +1037,8 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
             id: uid(),
             batchId,
             companyId,
+            kind: 'consulta',
+            guideId: null,
             fiscalYears: years,
             status: 'na_fila',
             step: null,
@@ -1005,6 +1131,101 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         Object.assign(review, { status, resolution: action, resolvedAt: nowISO(), resolvedBy: currentUser().id })
         persist()
         return clone(review)
+      },
+      async listGuides(filter = {}) {
+        await wait()
+        return clone(db.portalGuides.filter((g) => !filter.companyId || g.companyId === filter.companyId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+      },
+      async requestGuide(feeIds) {
+        await wait()
+        authorize('fee:write')
+        const ids = [...new Set(feeIds)]
+        if (!ids.length) throw new AppError('VALIDATION', 'Escolha ao menos uma taxa.')
+        if (ids.length > 50) throw new AppError('VALIDATION', 'Escolha no máximo 50 taxas por guia.')
+        const fees = ids.map((id) => db.fees.find((f) => f.id === id))
+        if (fees.some((f) => !f)) throw new AppError('NOT_FOUND', 'Taxa não encontrada.')
+        const chosen = fees as StoredFee[]
+        const companyId = chosen[0]!.companyId
+        const reg = normalizeRegistration(chosen[0]!.municipalRegistration)
+        if (chosen.some((f) => f.companyId !== companyId || normalizeRegistration(f.municipalRegistration) !== reg))
+          throw new AppError('VALIDATION', 'Uma guia reúne só taxas da mesma empresa e da mesma inscrição municipal.')
+        if (chosen.some((f) => f.origin !== 'prefeitura')) throw new AppError('VALIDATION', 'Só taxas que vieram do extrato da Prefeitura podem ter a guia emitida pelo robô.')
+        if (chosen.some((f) => f.status === 'paga')) throw new AppError('VALIDATION', 'Há taxa já paga na seleção.')
+        if (db.portalGuides.some((g) => isGuideOpen(g.status) && g.feeIds.some((id) => ids.includes(id))))
+          throw new AppError('CONFLICT', 'Uma das taxas já está numa guia em andamento (ou com resultado a conferir no portal).')
+        checkGuideCompany(companyId)
+        const now = nowISO()
+        const guide: PortalGuide = {
+          id: uid(),
+          companyId,
+          municipalRegistration: reg,
+          status: 'conferindo',
+          feeIds: ids,
+          items: chosen
+            .map((f) => ({ feeId: f.id, taxName: f.taxName, fiscalYear: f.fiscalYear, installment: f.installment, entryCode: f.entryCode, dueDate: f.dueDate, total: f.amount }))
+            .sort((a, b) => (a.fiscalYear ?? 0) - (b.fiscalYear ?? 0) || (a.taxName ?? '').localeCompare(b.taxName ?? '')),
+          preview: null,
+          message: null,
+          fileName: null,
+          fileSize: null,
+          checksOk: null,
+          requestedBy: currentUser().id,
+          confirmedBy: null,
+          confirmedAt: null,
+          emittedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        }
+        db.portalGuides.push(guide)
+        queueGuideJob(guide, 'previa_guia')
+        return guide.id
+      },
+      async confirmGuide(guideId) {
+        await wait()
+        authorize('fee:write')
+        const guide = findGuide(guideId)
+        if (guide.status !== 'aguardando_confirmacao' || !guide.preview) throw new AppError('VALIDATION', 'Esta guia não está esperando confirmação.')
+        if (db.fees.some((f) => guide.feeIds.includes(f.id) && f.status === 'paga')) throw new AppError('VALIDATION', 'Uma das taxas foi marcada como paga depois da prévia.')
+        checkGuideCompany(guide.companyId)
+        Object.assign(guide, { status: 'emitindo', confirmedBy: currentUser().id, confirmedAt: nowISO(), message: null, updatedAt: nowISO() })
+        queueGuideJob(guide, 'emissao_guia')
+      },
+      async recheckGuide(guideId) {
+        await wait()
+        authorize('fee:write')
+        const guide = findGuide(guideId)
+        if (!['pendente', 'falhou', 'aguardando_confirmacao'].includes(guide.status)) throw new AppError('VALIDATION', 'Esta guia não pode ser conferida de novo agora.')
+        if (db.fees.some((f) => guide.feeIds.includes(f.id) && f.status === 'paga')) throw new AppError('VALIDATION', 'Uma das taxas já está paga: faça uma guia nova sem ela.')
+        checkGuideCompany(guide.companyId)
+        Object.assign(guide, { status: 'conferindo', preview: null, confirmedBy: null, confirmedAt: null, message: null, updatedAt: nowISO() })
+        queueGuideJob(guide, 'previa_guia')
+      },
+      async cancelGuide(guideId) {
+        await wait()
+        authorize('fee:write')
+        const guide = findGuide(guideId)
+        if (guide.status === 'emitida' || guide.status === 'conferir' || guide.status === 'cancelada') throw new AppError('VALIDATION', 'Esta guia já terminou.')
+        for (const job of db.portalJobs.filter((j) => j.guideId === guideId)) {
+          if (job.status === 'na_fila') Object.assign(job, { status: 'cancelada', finishedAt: nowISO(), message: 'Cancelada antes de começar' })
+          else if (isJobActive(job.status)) job.cancelRequested = true
+        }
+        Object.assign(guide, { status: 'cancelada', message: guide.status === 'incerta' ? 'Conferida no portal e encerrada por quem pediu' : 'Cancelada', updatedAt: nowISO() })
+        persist()
+      },
+      async acceptGuide(guideId) {
+        await wait()
+        authorize('fee:write')
+        const guide = findGuide(guideId)
+        if (guide.status !== 'conferir') throw new AppError('VALIDATION', 'Esta guia não está esperando conferência.')
+        Object.assign(guide, { status: 'emitida', message: 'PDF conferido por quem pediu', updatedAt: nowISO() })
+        persist()
+      },
+      async getGuideFile(guideId) {
+        await wait()
+        const guide = findGuide(guideId)
+        const content = db.portalGuideFiles[guideId]
+        if (!guideHasFile(guide.status) || !content) throw new AppError('NOT_FOUND', 'A guia não tem PDF guardado.')
+        return { fileName: guide.fileName ?? 'guia.pdf', contentBase64: content }
       },
     },
 

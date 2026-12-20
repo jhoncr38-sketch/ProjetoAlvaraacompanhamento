@@ -1,4 +1,4 @@
-import { AlertTriangle, ClipboardCheck, Landmark, LoaderCircle, Paperclip, Pencil, Plus, Receipt } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, FileDown, FileText, Landmark, LoaderCircle, Paperclip, Pencil, Plus, Receipt } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useDataSource } from '@/app/data-context'
@@ -17,11 +17,13 @@ import { FEE_SITUATION_LABEL, FEE_SITUATIONS, countFeeSituations, feeSituation, 
 import { formatDate } from '@/domain/format'
 import type { CompanyOverview } from '@/domain/monitoring'
 import { isJobActive, isRobotOnline } from '@/domain/portal-fees'
-import type { CompanyFee, FeeStatus } from '@/domain/types'
-import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalJobs, usePortalRobots } from '@/hooks/queries'
+import { GUIDE_STATUS_LABEL, GUIDE_STATUS_TONE, canRequestGuide, guideHasFile, latestGuideByFee } from '@/domain/portal-guides'
+import type { CompanyFee, FeeStatus, PortalGuide } from '@/domain/types'
+import { useFeeReviews, useFees, useInvalidate, useMonitor, usePortalGuides, usePortalJobs, usePortalRobots } from '@/hooks/queries'
 import { cn } from '@/lib/cn'
 import { FeeFormModal } from './FeeFormModal'
 import { FeeReviewModal } from './portal/FeeReviewModal'
+import { GuideModal, openGuidePdf } from './portal/GuideModal'
 import { PortalAccessCard } from './portal/PortalAccessCard'
 import { PortalSearchModal } from './portal/PortalSearchModal'
 
@@ -86,8 +88,12 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
   const scope = company ? { companyId: company.company.id } : {}
   const { data: portalJobs } = usePortalJobs(scope)
   const { data: reviews } = useFeeReviews(scope)
-  const activeJob = portalJobs?.find((j) => isJobActive(j.status))
-  const activeCount = portalJobs?.filter((j) => isJobActive(j.status)).length ?? 0
+  // A faixa de "Buscando" é só das buscas; as guias mostram o andamento na própria linha.
+  const activeJob = portalJobs?.find((j) => j.kind === 'consulta' && isJobActive(j.status))
+  const activeCount = portalJobs?.filter((j) => j.kind === 'consulta' && isJobActive(j.status)).length ?? 0
+  const { data: guides } = usePortalGuides(scope)
+  const guideByFee = useMemo(() => latestGuideByFee(guides ?? []), [guides])
+  const [guideModal, setGuideModal] = useState<{ companyId: string; seedFee?: CompanyFee; guideId?: string } | null>(null)
   const queued = !!portalJobs?.some((j) => j.status === 'na_fila')
   const { data: robots } = usePortalRobots(queued)
   const robotOff = queued && !!robots && !isRobotOnline(robots.find((r) => r.active))
@@ -158,6 +164,54 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
     } finally {
       setBusyId(null)
     }
+  }
+
+  async function openPortalGuide(guide: PortalGuide) {
+    try {
+      await openGuidePdf(ds, guide.id, 'abrir')
+    } catch (e) {
+      toast.error('Não foi possível abrir a guia', errorMessage(e))
+    }
+  }
+
+  /** Coluna "Guia": PDF da Prefeitura, andamento da guia no robô, ou o arquivo anexado à mão. */
+  function guideCell(fee: CompanyFee, guide: PortalGuide | undefined) {
+    if (guide && guideHasFile(guide.status)) {
+      return (
+        <button
+          type="button"
+          onClick={() => (guide.status === 'conferir' ? setGuideModal({ companyId: fee.companyId, guideId: guide.id }) : openPortalGuide(guide))}
+          className={cn('rounded-lg p-1 hover:bg-primary-soft', guide.status === 'conferir' ? 'text-warn-ink' : 'text-primary')}
+          aria-label={guide.status === 'conferir' ? 'Guia da Prefeitura: conferir o PDF' : `Abrir guia da Prefeitura: ${guide.fileName ?? 'PDF'}`}
+          title={guide.status === 'conferir' ? 'Guia da Prefeitura: conferir o PDF' : 'Abrir guia da Prefeitura'}
+        >
+          <FileText className="size-4" />
+        </button>
+      )
+    }
+    if (guide && guide.status !== 'cancelada' && guide.status !== 'emitida') {
+      return (
+        <button type="button" onClick={() => setGuideModal({ companyId: fee.companyId, guideId: guide.id })} title="Ver a guia" aria-label={`Guia: ${GUIDE_STATUS_LABEL[guide.status]}`}>
+          <Badge tone={GUIDE_STATUS_TONE[guide.status]} className="cursor-pointer whitespace-nowrap">
+            {GUIDE_STATUS_LABEL[guide.status]}
+          </Badge>
+        </button>
+      )
+    }
+    if (fee.fileName) {
+      return (
+        <button
+          type="button"
+          onClick={() => openFile(fee)}
+          className="rounded-lg p-1 text-primary hover:bg-primary-soft"
+          aria-label={`Abrir guia: ${fee.fileName}`}
+          title={`Abrir guia: ${fee.fileName}`}
+        >
+          <Paperclip className="size-4" />
+        </button>
+      )
+    }
+    return <span className="text-muted">—</span>
   }
 
   async function openFile(fee: CompanyFee) {
@@ -291,6 +345,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
                 const license = owner?.licenses.find((e) => e.license.id === fee.companyLicenseId)
                 const situation = feeSituation(fee, today)
                 const next = NEXT[fee.status]
+                const guide = guideByFee.get(fee.id)
                 return (
                   <TR key={fee.id} className="h-[44px] hover:bg-hover">
                     {!company && (
@@ -324,21 +379,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
                       </Badge>
                       <SituationDetail fee={fee} />
                     </TD>
-                    <TD className="text-center">
-                      {fee.fileName ? (
-                        <button
-                          type="button"
-                          onClick={() => openFile(fee)}
-                          className="rounded-lg p-1 text-primary hover:bg-primary-soft"
-                          aria-label={`Abrir guia: ${fee.fileName}`}
-                          title={`Abrir guia: ${fee.fileName}`}
-                        >
-                          <Paperclip className="size-4" />
-                        </button>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
-                    </TD>
+                    <TD className="text-center">{guideCell(fee, guide)}</TD>
                     {canWrite && (
                       <TD className="text-right whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
@@ -346,6 +387,17 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
                             <Button size="xs" variant="soft" loading={busyId === fee.id} onClick={() => advance(fee)}>
                               {next.label}
                             </Button>
+                          )}
+                          {canRequestGuide(fee, guide) && (
+                            <button
+                              type="button"
+                              onClick={() => setGuideModal({ companyId: fee.companyId, seedFee: fee })}
+                              className="rounded-lg p-1 text-ink-soft hover:bg-[#eef3f9] hover:text-ink"
+                              aria-label={`Emitir guia na Prefeitura: ${fee.description}`}
+                              title="Emitir guia na Prefeitura"
+                            >
+                              <FileDown className="size-4" />
+                            </button>
                           )}
                           <button
                             type="button"
@@ -397,6 +449,14 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
           setSearch(null)
           setReviewOpen(true)
         }}
+      />
+      <GuideModal
+        open={!!guideModal}
+        onClose={() => setGuideModal(null)}
+        fees={(fees ?? []).filter((f) => f.companyId === guideModal?.companyId)}
+        companyName={byCompany.get(guideModal?.companyId ?? '')?.company.legalName ?? ''}
+        seedFee={guideModal?.seedFee ?? null}
+        guideId={guideModal?.guideId ?? null}
       />
       <FeeReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} companies={searchCompanies} companyId={company?.company.id} />
     </div>

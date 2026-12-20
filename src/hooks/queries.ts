@@ -6,6 +6,7 @@ import type { PortalFeeJob } from '@/domain/types'
 import { todayISO } from '@/domain/dates'
 import { buildCompanyOverviews } from '@/domain/monitoring'
 import { isJobActive } from '@/domain/portal-fees'
+import { isGuideWorking } from '@/domain/portal-guides'
 
 export const qk = {
   catalog: ['catalog'] as const,
@@ -20,6 +21,7 @@ export const qk = {
   portalAccess: ['portal', 'access'] as const,
   portalJobs: (f: { companyId?: string; batchId?: string } = {}) => ['portal', 'jobs', f] as const,
   feeReviews: (f: { companyId?: string } = {}) => ['portal', 'reviews', f] as const,
+  portalGuides: (f: { companyId?: string } = {}) => ['portal', 'guides', f] as const,
   audit: (f: { companyId?: string; limit?: number } = {}) => ['audit', f] as const,
   users: ['users'] as const,
   notifications: ['notifications'] as const,
@@ -93,13 +95,24 @@ export function usePortalJobs(filter: { companyId?: string; batchId?: string } =
         const before = new Map(previous.map((j) => [j.id, j.status]))
         const finished = jobs.some((j) => !isJobActive(j.status) && (before.has(j.id) ? isJobActive(before.get(j.id)!) : true))
         if (finished) {
-          for (const queryKey of [['fees'], ['portal', 'reviews'], ['portal', 'access'], ['audit']]) void client.invalidateQueries({ queryKey })
+          for (const queryKey of [['fees'], ['portal', 'reviews'], ['portal', 'access'], ['portal', 'guides'], ['audit']]) void client.invalidateQueries({ queryKey })
         }
       }
       return jobs
     },
     enabled,
     refetchInterval: (query) => (query.state.data?.some((j) => isJobActive(j.status)) ? 1500 : false),
+  })
+}
+
+/** Guias da Prefeitura; enquanto o robô trabalha numa delas, atualiza a cada 1,5 s. */
+export function usePortalGuides(filter: { companyId?: string } = {}, enabled = true) {
+  const ds = useDataSource()
+  return useQuery({
+    queryKey: qk.portalGuides(filter),
+    queryFn: () => ds.portal.listGuides(filter),
+    enabled,
+    refetchInterval: (query) => (query.state.data?.some((g) => isGuideWorking(g.status)) ? 1500 : false),
   })
 }
 

@@ -26,6 +26,7 @@ export const MANUAL_FEE_FIELDS: Pick<
   | 'daysOverdue'
   | 'municipalStatus'
   | 'portalUpdatedAt'
+  | 'portalGuideId'
 > = {
   origin: 'manual',
   municipalRegistration: '',
@@ -39,6 +40,7 @@ export const MANUAL_FEE_FIELDS: Pick<
   daysOverdue: null,
   municipalStatus: null,
   portalUpdatedAt: null,
+  portalGuideId: null,
 }
 
 export function demoRobot(now: string): PortalRobot {
@@ -127,4 +129,39 @@ export function addPortalDemo(db: MockDb): MockDb {
     feeReviews: db.feeReviews ?? [],
     demoPortalCaptcha: db.demoPortalCaptcha ?? setup.captcha,
   }
+}
+
+/** Atualiza um banco de demonstração salvo na v8 para a v9 (guias da Prefeitura) sem perder nada. */
+export function addGuideDemo(db: MockDb): MockDb {
+  return {
+    ...db,
+    fees: db.fees.map((f) => ({ ...f, portalGuideId: f.portalGuideId ?? null })),
+    portalJobs: db.portalJobs.map((j) => ({ ...j, kind: j.kind ?? 'consulta', guideId: j.guideId ?? null })),
+    portalGuides: db.portalGuides ?? [],
+    portalGuideFiles: db.portalGuideFiles ?? {},
+  }
+}
+
+/** PDF mínimo (uma página de texto) para a guia de DEMONSTRAÇÃO, em base64. Não é uma guia de verdade. */
+export function demoGuidePdf(lines: string[]): string {
+  const esc = (s: string) => s.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+  const content = `BT /F1 11 Tf 50 790 Td 16 TL ${lines.map((l) => `(${esc(l)}) Tj T*`).join(' ')} ET`
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ]
+  let out = '%PDF-1.4\n'
+  const offsets: number[] = []
+  objs.forEach((obj, i) => {
+    offsets.push(out.length)
+    out += `${i + 1} 0 obj\n${obj}\nendobj\n`
+  })
+  const xref = out.length
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`
+  for (const off of offsets) out += `${String(off).padStart(10, '0')} 00000 n \n`
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return btoa(out)
 }
