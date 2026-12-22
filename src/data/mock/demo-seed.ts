@@ -198,7 +198,12 @@ function slugify(s: string) {
 /** Data/hora local relativa a `today`. */
 function at(today: ISODate, dayOffset: number, hour: number, minute: number): string {
   const [y, m, d] = addDays(today, dayOffset).split('-').map(Number)
-  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, hour, minute).toISOString()
+  const when = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, hour, minute).getTime()
+  const now = Date.now()
+  // Nunca no futuro: antes das 09:42, "hoje às 09:42" viraria uma consulta futura e bloquearia novas consultas.
+  // Um horário que ainda não chegou fica um pouco antes de agora, mantendo a ordem entre eles.
+  if (when <= now) return new Date(when).toISOString()
+  return new Date(now - (24 * 60 - (hour * 60 + minute)) * 1000).toISOString()
 }
 
 /**
