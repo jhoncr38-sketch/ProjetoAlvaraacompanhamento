@@ -130,7 +130,7 @@ def build() -> Path:
     (out_dir / "NOTAS-DA-RELEASE.md").write_text(
         f"Robô da Prefeitura {__version__}\n\n"
         "Baixe **Instalar-Robo-Prefeitura.exe**, abra e siga as telas. Tenha à mão o código de ativação "
-        "(no sistema: Configurações → Prefeitura (taxas) → Ativar o robô).\n\n"
+        "(no sistema: Configurações → Prefeitura (taxas) → Ativar o robô, ou Adicionar computador se já houver outro).\n\n"
         "Robôs já instalados se atualizam sozinhos.\n\n"
         f"SHA-256: {sha}\n",
         encoding="utf-8",
