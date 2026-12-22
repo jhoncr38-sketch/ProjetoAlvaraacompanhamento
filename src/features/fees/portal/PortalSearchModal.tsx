@@ -9,7 +9,7 @@ import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import { formatCnpj, normalizeCnpj } from '@/domain/cnpj'
 import { todayISO } from '@/domain/dates'
-import { PORTAL_ACCESS_LABEL, PORTAL_JOB_STATUS_LABEL, fiscalYearsLabel, importSummary, isJobActive, isRobotOnline, searchBlockReason } from '@/domain/portal-fees'
+import { PORTAL_ACCESS_LABEL, PORTAL_JOB_STATUS_LABEL, fiscalYearsLabel, importSummary, anyRobotOnline, isJobActive, lastSeenRobot, searchBlockReason } from '@/domain/portal-fees'
 import type { Company, PortalFeeJob, PortalJobStatus, PortalRobot } from '@/domain/types'
 import { useInvalidate, usePortalAccess, usePortalJobs, usePortalRobots } from '@/hooks/queries'
 import { cn } from '@/lib/cn'
@@ -58,16 +58,16 @@ export function JobDetail({ job }: { job: PortalFeeJob }) {
   )
 }
 
-/** Busca parada na fila porque o robô do escritório está desligado (ou nem foi ativado). */
+/** Busca parada na fila porque nenhum computador com o robô está ligado (ou nem foi ativado). */
 export function RobotOfflineNotice({ robot, what = 'a busca' }: { robot: PortalRobot | undefined; what?: string }) {
   return (
     <p role="alert" className="flex items-start gap-2 rounded-xl border border-[#f3d98a] bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden />
       {robot ? (
         <span>
-          <strong className="font-semibold">O robô está desligado</strong>: {what} só começa quando ele ligar. No computador do escritório, abra a
-          pasta <strong className="font-semibold">robo-prefeitura</strong> e dê dois cliques em{' '}
-          <strong className="font-semibold">acompanhar-robo</strong> (ou iniciar-robo). Deixe a janela aberta.
+          <strong className="font-semibold">O robô está desligado</strong>: {what} só começa quando ele ligar. Ligue um computador do escritório que
+          tenha o robô (ícone ao lado do relógio)
+          {robot.lastSeenAt ? <>; o último visto foi <strong className="font-semibold">{robot.name}</strong>.</> : '.'}
         </span>
       ) : (
         <span>
@@ -131,7 +131,7 @@ export function PortalSearchModal({
   const accessBy = useMemo(() => new Map((access ?? []).map((a) => [a.companyId, a])), [access])
   const busyCompanies = useMemo(() => new Set((allJobs ?? []).filter((j) => isJobActive(j.status)).map((j) => j.companyId)), [allJobs])
   const companyBy = useMemo(() => new Map(companies.map((c) => [c.id, c])), [companies])
-  const robot = robots?.find((r) => r.active)
+  const robot = lastSeenRobot(robots)
 
   const blockOf = (c: Company) => (busyCompanies.has(c.id) ? 'Já tem uma busca em andamento' : searchBlockReason(accessBy.get(c.id)?.status))
 
@@ -239,7 +239,7 @@ export function PortalSearchModal({
         }
       >
         <div className="flex flex-col gap-3">
-          {queued && robots && !isRobotOnline(robot) && <RobotOfflineNotice robot={robot} />}
+          {queued && robots && !anyRobotOnline(robots) && <RobotOfflineNotice robot={robot} />}
           {!active && rows.length > 0 && (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Resumo da busca">
               {[

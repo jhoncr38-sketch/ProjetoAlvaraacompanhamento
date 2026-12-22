@@ -8,7 +8,8 @@ import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import type { CatalogSnapshot } from '@/data/types'
 import { formatDateTime } from '@/domain/format'
-import { DEFAULT_PORTAL_TAX_NAMES, normalizeTaxName, ROBOT_DOWNLOAD_URL } from '@/domain/portal-fees'
+import { DEFAULT_PORTAL_TAX_NAMES, isRobotOnline, normalizeTaxName, ROBOT_DOWNLOAD_URL } from '@/domain/portal-fees'
+import type { PortalRobot } from '@/domain/types'
 import { useInvalidate, usePortalRobots } from '@/hooks/queries'
 import { useSaveSettings } from './RulesSections'
 import { SectionHeader } from './SectionHeader'
@@ -36,27 +37,43 @@ function DownloadRobotLink({ compact = false }: { compact?: boolean }) {
   )
 }
 
-/** Robô do escritório: ativação com código, situação e desativação (só administrador mexe). */
+/** Situação de um computador: pronto (tem a chave das senhas) ou esperando a chave. */
+function RobotKeyState({ robot }: { robot: PortalRobot }) {
+  return robot.keyReady ? (
+    <span className="font-medium text-ok-ink">Pronto</span>
+  ) : (
+    <span className="font-medium text-warn-ink">Esperando a chave das senhas</span>
+  )
+}
+
+/**
+ * Computadores com o robô: vários podem ficar ativos ao mesmo tempo, e as senhas valem para todos.
+ * Ativação com código, situação de cada um, desativação e a saída de emergência da chave (só administrador mexe).
+ */
 function RobotPanel() {
   const ds = useDataSource()
   const toast = useToast()
   const invalidate = useInvalidate()
   const { can } = useSession()
   const isAdmin = can('portal:secret')
-  const [activation, setActivation] = useState<{ code: string; expiresAt: string; activeBefore: string | null } | null>(null)
-  const { data: robots } = usePortalRobots(!!activation)
+  const [activation, setActivation] = useState<{ code: string; expiresAt: string; before: ReadonlySet<string> } | null>(null)
+  const [polling, setPolling] = useState(false)
+  const { data: robots } = usePortalRobots(!!activation || polling)
   const [busy, setBusy] = useState(false)
-  const [confirmOff, setConfirmOff] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<{ id: string; action: 'off' | 'reset' } | null>(null)
 
-  const active = robots?.find((r) => r.active) ?? null
-  const activated = activation && active && active.id !== activation.activeBefore ? active : null
-  const shown = (robots ?? []).filter((r) => r.active || r.id === activation?.activeBefore).slice(-3)
+  const active = (robots ?? []).filter((r) => r.active)
+  const waiting = active.filter((r) => !r.keyReady)
+  const anyWithKey = active.some((r) => r.keyReady)
+  const activated = activation ? active.find((r) => !activation.before.has(r.id)) ?? null : null
+  // Enquanto algum computador espera a chave, confere a cada 3 s (a situação muda sozinha para "Pronto").
+  if (polling !== waiting.length > 0) setPolling(waiting.length > 0)
 
   async function createCode() {
     setBusy(true)
     try {
       const r = await ds.portal.createRobotActivation()
-      setActivation({ ...r, activeBefore: active?.id ?? null })
+      setActivation({ ...r, before: new Set(active.map((a) => a.id)) })
     } catch (e) {
       toast.error('Não foi possível gerar o código', errorMessage(e))
     } finally {
@@ -64,15 +81,20 @@ function RobotPanel() {
     }
   }
 
-  async function deactivate(id: string) {
+  async function act(id: string, action: 'off' | 'reset') {
     setBusy(true)
     try {
-      await ds.portal.deactivateRobot(id)
+      if (action === 'off') {
+        await ds.portal.deactivateRobot(id)
+        toast.success('Computador desativado', 'As senhas continuam valendo nos outros computadores.')
+      } else {
+        await ds.portal.resetSecretKey(id)
+        toast.success('Chave das senhas recomeçada', 'Digite de novo a senha da Prefeitura de cada empresa.')
+      }
       await invalidate.portal()
-      toast.success('Robô desativado', 'As senhas guardadas para ele foram descartadas.')
-      setConfirmOff(null)
+      setConfirm(null)
     } catch (e) {
-      toast.error('Não foi possível desativar', errorMessage(e))
+      toast.error(action === 'off' ? 'Não foi possível desativar' : 'Não foi possível recomeçar a chave', errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -82,51 +104,75 @@ function RobotPanel() {
     <div>
       <SectionHeader
         title="Robô da Prefeitura"
-        description="O robô roda num computador do escritório, com um ícone ao lado do relógio. Ele entra no portal com a senha de cada empresa, lê o extrato e importa as taxas. Liga sozinho com o Windows e se atualiza sozinho."
+        description="O robô roda nos computadores do escritório, com um ícone ao lado do relógio. Pode ter mais de um computador ativo: quem estiver ligado faz as tarefas, e as senhas das empresas valem para todos. Liga sozinho com o Windows e se atualiza sozinho."
       />
-      {!shown.length ? (
+      {!active.length ? (
         <p className="rounded-lg bg-[#f6f9fc] p-3 text-[12.5px] text-ink-soft">Nenhum robô ativado ainda. Enquanto isso, as buscas pedidas ficam na fila.</p>
       ) : (
         <ul className="divide-y divide-[#eef2f7] rounded-xl border border-[#e3e9f2]">
-          {shown.map((r) => (
+          {active.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-[12.5px]">
               <Bot className="size-5 text-primary" aria-hidden />
               <span className="min-w-[180px] flex-1">
                 <span className="block font-medium text-ink">{r.name}</span>
-                <span className="block text-muted">{r.lastSeenAt ? `Visto por último em ${formatDateTime(r.lastSeenAt)}` : 'Ainda não se conectou'}</span>
+                <span className="block text-muted">
+                  {isRobotOnline(r) ? 'Ligado agora' : r.lastSeenAt ? `Visto por último em ${formatDateTime(r.lastSeenAt)}` : 'Ainda não se conectou'}
+                </span>
               </span>
-              <span className={r.active ? 'font-medium text-ok-ink' : 'text-muted'}>{r.active ? 'Ativo' : 'Desativado'}</span>
+              <RobotKeyState robot={r} />
               {isAdmin &&
-                r.active &&
-                (confirmOff === r.id ? (
-                  <span className="inline-flex items-center gap-2 text-ink-soft">
-                    Desativar? As senhas guardadas serão descartadas.
-                    <Button size="sm" variant="danger" loading={busy} onClick={() => deactivate(r.id)}>
-                      Desativar
+                (confirm?.id === r.id ? (
+                  <span className="inline-flex flex-wrap items-center gap-2 text-ink-soft">
+                    {confirm.action === 'off'
+                      ? 'Desativar? Este computador para de fazer tarefas.'
+                      : 'Recomeçar a chave aqui? As senhas de todas as empresas serão apagadas e precisarão ser digitadas de novo.'}
+                    <Button size="sm" variant="danger" loading={busy} onClick={() => act(r.id, confirm.action)}>
+                      {confirm.action === 'off' ? 'Desativar' : 'Recomeçar'}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmOff(null)} disabled={busy}>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirm(null)} disabled={busy}>
                       Não
                     </Button>
                   </span>
                 ) : (
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmOff(r.id)}>
-                    Desativar
-                  </Button>
+                  <span className="inline-flex gap-1">
+                    {!anyWithKey && !r.keyReady && (
+                      <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: r.id, action: 'reset' })}>
+                        Recomeçar a chave aqui
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: r.id, action: 'off' })}>
+                      Desativar
+                    </Button>
+                  </span>
                 ))}
             </li>
           ))}
         </ul>
       )}
 
+      {waiting.length > 0 && (
+        <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[12px] text-ink" role="status">
+          {anyWithKey ? (
+            <>
+              A chave das senhas chega sozinha quando um computador <strong className="font-semibold">Pronto</strong> estiver ligado ao mesmo tempo. Não
+              precisa digitar as senhas de novo.
+            </>
+          ) : (
+            <>
+              Nenhum computador ativo tem a chave das senhas. Se o computador antigo ainda existe, ative-o de novo e deixe os dois ligados. Se ele não
+              existe mais, use <strong className="font-semibold">Recomeçar a chave aqui</strong>: as senhas das empresas precisarão ser digitadas de
+              novo.
+            </>
+          )}
+        </p>
+      )}
+
       {isAdmin && !activation && (
-        <div className="mt-3">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" icon={<KeyRound className="size-4" />} onClick={createCode} loading={busy}>
-              {active ? 'Ativar outro computador' : 'Ativar o robô'}
-            </Button>
-            <DownloadRobotLink />
-          </div>
-          {active && <p className="mt-1 text-[11.5px] text-muted">Ativar outro computador desativa o robô atual: as senhas guardadas precisarão ser configuradas de novo.</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="secondary" icon={<KeyRound className="size-4" />} onClick={createCode} loading={busy}>
+            {active.length ? 'Adicionar computador' : 'Ativar o robô'}
+          </Button>
+          <DownloadRobotLink />
         </div>
       )}
 
@@ -134,8 +180,10 @@ function RobotPanel() {
         <div className="mt-3 rounded-xl border border-primary-line bg-primary-soft px-4 py-3 text-[13px] text-ink" role="status">
           {activated ? (
             <p>
-              <strong className="font-semibold">Pronto!</strong> O robô <strong className="font-semibold">{activated.name}</strong> foi ativado. Agora configure a senha da
-              Prefeitura nas empresas (aba Taxas de cada empresa).
+              <strong className="font-semibold">Pronto!</strong> O computador <strong className="font-semibold">{activated.name}</strong> foi ativado.{' '}
+              {activated.keyReady
+                ? 'Agora configure a senha da Prefeitura nas empresas (aba Taxas de cada empresa).'
+                : 'As senhas das empresas chegam sozinhas de outro computador com o robô, assim que os dois estiverem ligados.'}
             </p>
           ) : (
             <>
@@ -143,7 +191,7 @@ function RobotPanel() {
               <p className="tabular my-2 text-[26px] font-bold tracking-[0.12em] text-primary">{activation.code}</p>
               <ol className="list-decimal space-y-0.5 pl-5 text-[12.5px] text-ink-soft">
                 <li>
-                  No computador do escritório, <DownloadRobotLink compact /> e abra (se o Windows avisar, clique em{' '}
+                  No computador, <DownloadRobotLink compact /> e abra (se o Windows avisar, clique em{' '}
                   <strong className="font-semibold text-ink">Mais informações → Executar assim mesmo</strong>).
                 </li>
                 <li>
@@ -152,7 +200,7 @@ function RobotPanel() {
                 <li>
                   Robô já instalado: botão direito no ícone ao lado do relógio → <strong className="font-semibold text-ink">Ativar este computador</strong>.
                 </li>
-                <li>Esta tela mostra “Pronto!” sozinha quando o robô for ativado.</li>
+                <li>Esta tela mostra “Pronto!” sozinha quando o computador for ativado. Os outros computadores continuam ativos.</li>
               </ol>
               {ds.mode === 'demo' && <p className="mt-2 text-[11.5px] text-muted">Demonstração: o código é só ilustrativo.</p>}
             </>

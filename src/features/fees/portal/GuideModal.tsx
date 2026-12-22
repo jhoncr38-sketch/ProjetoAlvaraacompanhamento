@@ -9,7 +9,7 @@ import { errorMessage } from '@/data/errors'
 import type { DataSource } from '@/data/types'
 import { formatMoney } from '@/domain/fees'
 import { formatDate, formatDateTime } from '@/domain/format'
-import { isJobActive, isRobotOnline, portalFeeLabel } from '@/domain/portal-fees'
+import { anyRobotOnline, isJobActive, lastSeenRobot, portalFeeLabel } from '@/domain/portal-fees'
 import {
   GUIDE_STATUS_LABEL,
   GUIDE_STATUS_TONE,
@@ -98,7 +98,7 @@ export function GuideModal({
   const job = jobs?.find((j) => j.guideId === guideId && (isJobActive(j.status) || j.status === 'falhou'))
   const queued = job?.status === 'na_fila'
   const { data: robots } = usePortalRobots(open && queued)
-  const robot = robots?.find((r) => r.active)
+  const robot = lastSeenRobot(robots)
 
   useEffect(() => {
     if (!open) return
@@ -321,7 +321,7 @@ export function GuideModal({
                   </span>
                 </span>
               </p>
-              {queued && !isRobotOnline(robot) && <RobotOfflineNotice robot={robot} what="a guia" />}
+              {queued && !anyRobotOnline(robots) && <RobotOfflineNotice robot={robot} what="a guia" />}
             </>
           )}
 

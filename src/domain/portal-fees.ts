@@ -48,6 +48,22 @@ export function isRobotOnline(robot: Pick<PortalRobot, 'lastSeenAt'> | undefined
   return now - new Date(robot.lastSeenAt).getTime() < ROBOT_OFFLINE_AFTER_MS
 }
 
+/** Computadores que podem trabalhar: ativos e já com a chave das senhas. */
+export function workingRobots(robots: readonly PortalRobot[] | undefined): PortalRobot[] {
+  return (robots ?? []).filter((r) => r.active && r.keyReady)
+}
+
+/** Algum computador com a chave das senhas está ligado agora? */
+export function anyRobotOnline(robots: readonly PortalRobot[] | undefined, now: number = Date.now()): boolean {
+  return workingRobots(robots).some((r) => isRobotOnline(r, now))
+}
+
+/** O computador com a chave visto por último (para o aviso de "desligado"); sem nenhum, um ativo qualquer. */
+export function lastSeenRobot(robots: readonly PortalRobot[] | undefined): PortalRobot | undefined {
+  const seen = (list: PortalRobot[]) => [...list].sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))[0]
+  return seen(workingRobots(robots)) ?? seen((robots ?? []).filter((r) => r.active))
+}
+
 export const ACTIVE_JOB_STATUSES: readonly PortalJobStatus[] = ['na_fila', 'em_andamento', 'intervencao']
 export const isJobActive = (status: PortalJobStatus) => ACTIVE_JOB_STATUSES.includes(status)
 

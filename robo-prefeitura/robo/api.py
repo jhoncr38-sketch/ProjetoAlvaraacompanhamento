@@ -59,7 +59,23 @@ class RobotApi:
         return self._rpc("activate_portal_robot", {"p_code": code, "p_name": name, "p_public_key": public_jwk, "p_token_hash": token_hash})
 
     def hello(self) -> dict:
+        """Nome, tributos aceitos e se este computador já tem a chave das senhas (key_ready, key_id, key)."""
         return self._with_token("robot_hello", {})
+
+    # Chave das senhas entre computadores (o banco só repassa a cópia trancada).
+    def pending_key_handoffs(self) -> list[dict]:
+        """Computadores esperando a chave (só aparece para quem já tem a chave)."""
+        return self._with_token("robot_pending_key_handoffs", {}) or []
+
+    def give_key(self, robot_id: str, sealed_key: str) -> None:
+        self._with_token("robot_give_key", {"p_robot_id": robot_id, "p_sealed": sealed_key})
+
+    def take_key(self) -> dict | None:
+        """A cópia que chegou para este computador: key_id, key (parte pública), sealed_key e from (quem mandou)."""
+        return self._with_token("robot_take_key", {})
+
+    def confirm_key(self, key_id: str) -> None:
+        self._with_token("robot_confirm_key", {"p_key_id": key_id})
 
     def claim(self, kinds: tuple[str, ...] = ("consulta", "previa_guia", "emissao_guia", "extrato")) -> dict | None:
         """Próxima tarefa da fila: busca no extrato, prévia ou emissão da guia, ou extrato oficial (PDF).

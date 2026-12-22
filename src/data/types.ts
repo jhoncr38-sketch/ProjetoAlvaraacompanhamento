@@ -35,6 +35,7 @@ import type {
   PortalFeeJob,
   PortalGuide,
   PortalRobot,
+  PortalSecretKey,
   PortalStatement,
   CompanyStatus,
   ConsultationType,
@@ -249,15 +250,22 @@ export interface FeeRepository {
  * quem acessa o portal é o robô instalado num computador do escritório.
  */
 export interface PortalRepository {
-  /** Robôs cadastrados (com a chave pública usada para trancar as senhas). */
+  /** Computadores com o robô (ativos e desativados), e se cada um já tem a chave das senhas. */
   listRobots(): Promise<PortalRobot[]>
-  /** Código de uso único (30 min) para ativar o programa do robô num computador (só administrador). */
+  /** Chave das senhas do escritório (parte pública); `null` antes do primeiro computador ser ativado. */
+  getSecretKey(): Promise<PortalSecretKey | null>
+  /** Código de uso único (30 min) para ativar o robô em mais um computador (só administrador). */
   createRobotActivation(): Promise<{ code: string; expiresAt: string }>
-  /** Desativa o robô; as senhas trancadas para ele são descartadas (só administrador). */
+  /** Desativa um computador; as senhas continuam valendo para os outros (só administrador). */
   deactivateRobot(robotId: string): Promise<void>
+  /**
+   * Saída de emergência (nenhum computador com a chave sobrou): recomeça a chave das senhas neste computador.
+   * Todas as senhas guardadas são apagadas e precisam ser digitadas de novo (só administrador).
+   */
+  resetSecretKey(robotId: string): Promise<void>
   listAccess(): Promise<CompanyPortalAccess[]>
-  /** Guarda a senha já TRANCADA com a chave pública do robô (só administrador). */
-  setSecret(companyId: string, robotId: string, sealedSecret: string): Promise<CompanyPortalAccess>
+  /** Guarda a senha já TRANCADA com a chave das senhas (só administrador). */
+  setSecret(companyId: string, keyId: string, sealedSecret: string): Promise<CompanyPortalAccess>
   clearSecret(companyId: string): Promise<void>
   listJobs(filter?: { companyId?: string; batchId?: string; limit?: number }): Promise<PortalFeeJob[]>
   /** Cria uma busca por empresa; `null` = todos os exercícios. Devolve o lote. */

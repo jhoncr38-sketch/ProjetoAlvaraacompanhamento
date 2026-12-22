@@ -25,7 +25,7 @@ import {
 } from '@/domain/fees'
 import { formatDate } from '@/domain/format'
 import type { CompanyOverview } from '@/domain/monitoring'
-import { isJobActive, isRobotOnline } from '@/domain/portal-fees'
+import { anyRobotOnline, isJobActive } from '@/domain/portal-fees'
 import { latestGuideByFee } from '@/domain/portal-guides'
 import type { CompanyFee, FeeStatus, PortalGuide } from '@/domain/types'
 import { latestStatementByCompany, latestStatementFileByCompany } from '@/domain/portal-statements'
@@ -130,7 +130,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
   const [guideModal, setGuideModal] = useState<{ companyId: string; seedFee?: CompanyFee; guideId?: string } | null>(null)
   const queued = !!portalJobs?.some((j) => j.status === 'na_fila')
   const { data: robots } = usePortalRobots(queued)
-  const robotOff = queued && !!robots && !isRobotOnline(robots.find((r) => r.active))
+  const robotOff = queued && !!robots && !anyRobotOnline(robots)
   const pendingReviews = reviews?.length ?? 0
   const { data: statements } = usePortalStatements(scope)
   const { data: access } = usePortalAccess()
@@ -322,7 +322,7 @@ export function FeesPanel({ company }: { company?: CompanyOverview }) {
           {robotOff ? <AlertTriangle className="size-4 text-warn-ink" aria-hidden /> : <LoaderCircle className="size-4 animate-spin text-primary" aria-hidden />}
           <span className="flex-1">
             {company ? 'Buscando as taxas desta empresa na Prefeitura…' : `Buscando na Prefeitura: ${activeCount} empresa(s) na fila ou em andamento.`}
-            {robotOff && <strong className="font-semibold"> O robô está desligado: abra acompanhar-robo no computador do escritório.</strong>}
+            {robotOff && <strong className="font-semibold"> O robô está desligado: ligue um computador do escritório que tenha o robô.</strong>}
           </span>
           <Button size="xs" variant="soft" onClick={() => setSearch({ batchId: activeJob.batchId })}>
             Acompanhar

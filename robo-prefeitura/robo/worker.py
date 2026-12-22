@@ -12,6 +12,7 @@ from . import portal as portal_module
 from . import guide as guide_module
 from . import statement as statement_module
 from .api import ApiError, RobotApi
+from .chaves import KeyKeeper, SaveKey
 from .crypto import SealError, open_secret
 from .logs import forget_secret, register_secret
 from .portal import Cancelled, Job, PortalError
@@ -50,7 +51,7 @@ def process_job(
     secret = None
     try:
         try:
-            secret = open_secret(creds.private_key, job.sealed_secret)
+            secret = open_secret(creds.password_key, job.sealed_secret)
         except SealError as exc:
             api.finish(job.job_id, "falhou", str(exc), portal_module.STEP_LOGIN)
             return "falhou"
@@ -118,7 +119,7 @@ def process_guide_job(api: RobotApi, creds: RobotCredentials, data: dict, guide:
             _finish_guide(api, job_id, "falhou", message="Este robô ainda não sabe fazer guias: atualize o robô.", failed_step=current["step"])
             return "falhou"
         try:
-            secret = open_secret(creds.private_key, gjob.job.sealed_secret)
+            secret = open_secret(creds.password_key, gjob.job.sealed_secret)
         except SealError as exc:
             _finish_guide(api, job_id, "falhou", message=str(exc), failed_step=portal_module.STEP_LOGIN)
             return "falhou"
@@ -196,7 +197,7 @@ def process_statement_job(api: RobotApi, creds: RobotCredentials, data: dict, st
             _finish_statement(api, job_id, "falhou", message="Este robô ainda não sabe emitir o extrato: atualize o robô.", failed_step=current["step"])
             return "falhou"
         try:
-            secret = open_secret(creds.private_key, sjob.job.sealed_secret)
+            secret = open_secret(creds.password_key, sjob.job.sealed_secret)
         except SealError as exc:
             _finish_statement(api, job_id, "falhou", message=str(exc), failed_step=portal_module.STEP_LOGIN)
             return "falhou"
@@ -253,13 +254,18 @@ def run(
     statement: StatementFn | None = None,
     status: Callable[[str], None] = lambda _s: None,
     sleep: Callable[[float], None] = time.sleep,
+    save_key: SaveKey = lambda _k: None,
 ) -> int:
     """Roda até ser fechado (ou, com once, até esvaziar a fila). Devolve o código de saída.
 
-    status recebe "esperando", "trabalhando", "sem_conexao" ou "desativado" (para o ícone ao lado do relógio);
-    sleep pode ser interrompido por quem liga o robô, para desligar sem esperar a próxima consulta à fila."""
+    status recebe "esperando", "aguardando_chave", "trabalhando", "sem_conexao" ou "desativado" (para o ícone ao
+    lado do relógio); sleep pode ser interrompido por quem liga o robô, para desligar sem esperar a próxima consulta
+    à fila; save_key guarda a cópia da chave das senhas recebida de outro computador."""
     hello = api.hello()
-    status("esperando")
+    keys = KeyKeeper(api, creds, save_key)
+    ready = keys.sync(hello)
+    idle = "esperando" if ready else "aguardando_chave"
+    status(idle)
     log.info("Robô '%s' ligado. Esperando buscas, guias e extratos pedidos no sistema (tela Taxas).", hello.get("name"))
     kinds: tuple[str, ...] = ("consulta",)
     if guide is not None:
@@ -289,14 +295,18 @@ def run(
             except ApiError as exc:
                 log.warning("Não consegui entregar o resultado (%s). A tarefa aparecerá como falha.", exc)
             continue
-        status("esperando")
+        status(idle)
         if once:
             return 0
-        if time.monotonic() - last_hello > 60:
+        # A cada minuto (ou a cada volta, enquanto espera a chave das senhas): "estou ligado" e a chave.
+        if not ready or time.monotonic() - last_hello > 60:
             try:
-                api.hello()
-            except ApiError:
-                pass
+                ready = keys.sync(api.hello())
+            except ApiError as exc:
+                if exc.unauthorized:
+                    continue  # a próxima consulta à fila trata (desativado)
+            idle = "esperando" if ready else "aguardando_chave"
+            status(idle)
             last_hello = time.monotonic()
         sleep(poll_seconds)
     return 0

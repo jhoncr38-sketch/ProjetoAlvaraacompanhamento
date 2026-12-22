@@ -290,14 +290,23 @@ export interface PortalFeeItem {
   description?: string
 }
 
+/** Um computador do escritório com o robô. Vários podem ficar ativos ao mesmo tempo. */
 export interface PortalRobot {
   id: UUID
   name: string
-  /** Chave pública RSA-OAEP-256 (JWK) usada para trancar as senhas. */
+  /** Chave pública própria do computador (para receber a cópia da chave das senhas). */
   publicKey: JsonWebKey
   active: boolean
+  /** Já tem a cópia da chave das senhas (pode abrir as senhas e pegar tarefas). */
+  keyReady: boolean
   lastSeenAt: ISODateTime | null
   createdAt: ISODateTime
+}
+
+/** Chave das senhas do escritório (só a parte pública): o site tranca cada senha da Prefeitura com ela. */
+export interface PortalSecretKey {
+  id: UUID
+  publicKey: JsonWebKey
 }
 
 export type PortalAccessStatus = 'sem_senha' | 'pronta' | 'senha_recusada' | 'intervencao'

@@ -86,26 +86,43 @@ describe('busca de taxas na Prefeitura (demonstração, robô simulado)', () => 
     await expect(ds.portal.requestJobs([companyId!], null)).rejects.toThrow(/em andamento/)
   })
 
-  it('senha trancada no navegador com a chave do robô: status "pronta" e a senha não fica guardada', async () => {
-    const [robot] = await ds.portal.listRobots()
+  it('senha trancada no navegador com a chave das senhas: status "pronta" e a senha não fica guardada', async () => {
+    const key = (await ds.portal.getSecretKey())!
     const access = await ds.portal.listAccess()
     const company = (await ds.companies.list()).find((c) => !access.some((a) => a.companyId === c.id))!
-    const sealed = await sealSecret(robot!.publicKey, 'senha-ficticia-123')
+    const sealed = await sealSecret(key.publicKey, 'senha-ficticia-123')
     expect(sealed).not.toContain('senha-ficticia')
-    expect((await ds.portal.setSecret(company.id, robot!.id, sealed)).status).toBe('pronta')
+    expect((await ds.portal.setSecret(company.id, key.id, sealed)).status).toBe('pronta')
+    await expect(ds.portal.setSecret(company.id, 'chave-antiga', sealed)).rejects.toMatchObject({ code: 'NOT_FOUND' })
     const store = new Map<string, string>()
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as unknown as Storage
     const persisted = createMockDataSource({ latencyMs: 0, storage, today: () => TODAY, robotStepMs: 0 })
-    await persisted.portal.setSecret((await persisted.companies.list())[0]!.id, robot!.id, sealed)
+    await persisted.portal.setSecret((await persisted.companies.list())[0]!.id, key.id, sealed)
     expect([...store.values()].join()).not.toContain(sealed)
   })
 
-  it('só o administrador configura a senha; perfil Consulta não busca nem revisa', async () => {
+  it('desativar um computador não apaga as senhas; recomeçar a chave apaga (só administrador)', async () => {
     const [robot] = await ds.portal.listRobots()
-    const [companyId] = await readyCompanies()
-    const sealed = await sealSecret(robot!.publicKey, 'x')
+    expect(robot).toMatchObject({ active: true, keyReady: true })
+    const ready = (await ds.portal.listAccess()).filter((a) => a.status !== 'sem_senha').length
+    expect(ready).toBeGreaterThan(0)
     await ds.demo!.switchUser('contador')
-    await expect(ds.portal.setSecret(companyId!, robot!.id, sealed)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(ds.portal.resetSecretKey(robot!.id)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await ds.demo!.switchUser('administrador')
+    await ds.portal.resetSecretKey(robot!.id)
+    const after = await ds.portal.listAccess()
+    expect(after.every((a) => a.status === 'sem_senha')).toBe(true)
+    expect(after.some((a) => /recomeçada/.test(a.lastMessage ?? ''))).toBe(true)
+    await ds.portal.deactivateRobot(robot!.id)
+    expect((await ds.portal.listRobots())[0]).toMatchObject({ active: false })
+  })
+
+  it('só o administrador configura a senha; perfil Consulta não busca nem revisa', async () => {
+    const key = (await ds.portal.getSecretKey())!
+    const [companyId] = await readyCompanies()
+    const sealed = await sealSecret(key.publicKey, 'x')
+    await ds.demo!.switchUser('contador')
+    await expect(ds.portal.setSecret(companyId!, key.id, sealed)).rejects.toMatchObject({ code: 'FORBIDDEN' })
     await ds.demo!.switchUser('consulta')
     await expect(ds.portal.requestJobs([companyId!], null)).rejects.toMatchObject({ code: 'FORBIDDEN' })
     expect(await ds.portal.listJobs()).toEqual([])

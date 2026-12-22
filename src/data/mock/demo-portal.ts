@@ -9,7 +9,7 @@ import type { MockDb } from './mock-db'
  */
 
 /** Só a chave PÚBLICA (gerada para a demonstração; a privada foi descartada). */
-const DEMO_ROBOT_KEY: JsonWebKey = {"kty":"RSA","n":"5Bt89TN1JrZjz1X0kX5ef50PBHPK-ta4NM0aloRHEDbWUnJSIBRUxdYNyY9UGcNxO-2lhku0S9dHJswzi4lIXg6UbbDhjiBSSU1T_Ke-1qP9cZuYmYDXwvxXAbMcQ2g8gMIxOT52-zwiFFFG96Ae76_J441B9n2KCCj_kmlXf-eY9Kzc7zzfkZRU-9dW_X2jqgYPTEcbIGmJ8rKVP_btQ2P0_ThFw3cmGmrNkWfb7L1YonNrMd5P1XxB25jMc-cSsYwi_4wfEml1gfbVHxkS9RNFxKlDjtFfl0EU2PcIjSYo0P_Szc2CS3Ncqx63CQ85QGmGTumtkaYsfRi3v5gWcQ","e":"AQAB","alg":"RSA-OAEP-256"}
+export const DEMO_ROBOT_KEY: JsonWebKey = {"kty":"RSA","n":"5Bt89TN1JrZjz1X0kX5ef50PBHPK-ta4NM0aloRHEDbWUnJSIBRUxdYNyY9UGcNxO-2lhku0S9dHJswzi4lIXg6UbbDhjiBSSU1T_Ke-1qP9cZuYmYDXwvxXAbMcQ2g8gMIxOT52-zwiFFFG96Ae76_J441B9n2KCCj_kmlXf-eY9Kzc7zzfkZRU-9dW_X2jqgYPTEcbIGmJ8rKVP_btQ2P0_ThFw3cmGmrNkWfb7L1YonNrMd5P1XxB25jMc-cSsYwi_4wfEml1gfbVHxkS9RNFxKlDjtFfl0EU2PcIjSYo0P_Szc2CS3Ncqx63CQ85QGmGTumtkaYsfRi3v5gWcQ","e":"AQAB","alg":"RSA-OAEP-256"}
 
 /** Campos de taxa cadastrada à mão (sem dados da Prefeitura). */
 export const MANUAL_FEE_FIELDS: Pick<
@@ -43,8 +43,11 @@ export const MANUAL_FEE_FIELDS: Pick<
   portalGuideId: null,
 }
 
+/** Chave das senhas da demonstração (a mesma do robô simulado). */
+export const DEMO_SECRET_KEY_ID = 'demo-key'
+
 export function demoRobot(now: string): PortalRobot {
-  return { id: 'demo-robot', name: 'Robô do escritório (demonstração)', publicKey: DEMO_ROBOT_KEY, active: true, lastSeenAt: now, createdAt: now }
+  return { id: 'demo-robot', name: 'Robô do escritório (demonstração)', publicKey: DEMO_ROBOT_KEY, active: true, keyReady: true, lastSeenAt: now, createdAt: now }
 }
 
 /** Inscrição municipal fictícia (8 dígitos, com zero à esquerda). */

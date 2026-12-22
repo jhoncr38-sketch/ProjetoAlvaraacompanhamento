@@ -7,20 +7,19 @@ import { Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/data/errors'
 import type { Company } from '@/domain/types'
-import { useInvalidate, usePortalRobots } from '@/hooks/queries'
+import { useInvalidate, usePortalSecretKey } from '@/hooks/queries'
 import { sealSecret } from '@/lib/seal'
 
 /**
  * Senha do Portal da Prefeitura de uma empresa. A senha é trancada aqui no
- * navegador com a chave pública do robô: só o robô consegue abrir. Ninguém
- * (nem o administrador) consegue ver a senha depois de salva.
+ * navegador com a chave das senhas do escritório: só os computadores com o robô
+ * conseguem abrir. Ninguém (nem o administrador) consegue ver a senha depois de salva.
  */
 export function PortalSecretModal({ open, onClose, company }: { open: boolean; onClose: () => void; company: Company }) {
   const ds = useDataSource()
   const toast = useToast()
   const invalidate = useInvalidate()
-  const { data: robots } = usePortalRobots()
-  const robot = robots?.find((r) => r.active)
+  const { data: key, isPending: keyPending } = usePortalSecretKey()
   const [secret, setSecret] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -30,14 +29,14 @@ export function PortalSecretModal({ open, onClose, company }: { open: boolean; o
   }
 
   async function save() {
-    if (!robot || !secret) return
+    if (!key || !secret) return
     setSaving(true)
     try {
-      const sealed = await sealSecret(robot.publicKey, secret)
+      const sealed = await sealSecret(key.publicKey, secret)
       setSecret('')
-      await ds.portal.setSecret(company.id, robot.id, sealed)
+      await ds.portal.setSecret(company.id, key.id, sealed)
       await invalidate.portal()
-      toast.success('Senha guardada', 'Ela foi trancada para o robô e não aparece mais na tela.')
+      toast.success('Senha guardada', 'Ela foi trancada para os computadores com o robô e não aparece mais na tela.')
       onClose()
     } catch (e) {
       toast.error('Não foi possível guardar a senha', errorMessage(e))
@@ -58,7 +57,7 @@ export function PortalSecretModal({ open, onClose, company }: { open: boolean; o
           <Button variant="secondary" onClick={close}>
             Cancelar
           </Button>
-          <Button icon={<LockKeyhole className="size-4" />} loading={saving} disabled={!robot || !secret} onClick={save}>
+          <Button icon={<LockKeyhole className="size-4" />} loading={saving} disabled={!key || !secret} onClick={save}>
             Guardar senha
           </Button>
         </>
@@ -85,12 +84,12 @@ export function PortalSecretModal({ open, onClose, company }: { open: boolean; o
           )}
         </Field>
         <p className="rounded-lg bg-[#f5f8fc] px-3 py-2 text-[12px] text-ink-soft">
-          A senha é trancada aqui mesmo, antes de sair do seu computador. Só o robô do escritório consegue abrir. Depois de guardada, ninguém consegue vê-la, nem o
-          administrador. Para trocar, é só guardar uma nova.
+          A senha é trancada aqui mesmo, antes de sair do seu computador. Só os computadores do escritório com o robô conseguem abrir, e ela vale para todos
+          eles. Depois de guardada, ninguém consegue vê-la, nem o administrador. Para trocar, é só guardar uma nova.
         </p>
-        {!robot && (
+        {!key && !keyPending && (
           <p role="alert" className="rounded-lg bg-warn-soft px-3 py-2 text-[12px] text-warn-ink">
-            Ainda não há um robô ativado. A senha só pode ser guardada depois que o robô for instalado no computador do escritório.
+            Ainda não há um robô ativado. A senha só pode ser guardada depois que o robô for instalado num computador do escritório.
           </p>
         )}
       </form>

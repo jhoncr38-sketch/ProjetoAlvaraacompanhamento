@@ -315,6 +315,7 @@ const PUBLIC_JWK = { kty: 'RSA', n: 'x'.repeat(342), e: 'AQAB', alg: 'RSA-OAEP-2
 const SEALED = 'A'.repeat(340) + 'AA=='
 const REG = '001.234-5'
 let robotId
+let keyId
 await expectOk('inscrição municipal: sem pontuação, zeros preservados; sem a chave, a inscrição é mantida', async () => {
   await as(COLAB, () =>
     db.query(
@@ -359,8 +360,11 @@ await expectOk('robô se ativa com o código (uma vez só) e se apresenta com o 
   assert(reused, 'código usado duas vezes')
   const hello = (await robot('select public.robot_hello($1) as h', [TOKEN])).h
   assert(hello.robot_id === robotId && hello.tax_names.includes('TLFF'), JSON.stringify(hello))
-  const seen = await as(ADMIN, () => one('select name, active, last_seen_at from public.portal_robots where id = $1', [robotId]))
+  const seen = await as(ADMIN, () => one('select name, active, last_seen_at, key_id from public.portal_robots where id = $1', [robotId]))
   assert(seen.active && seen.name === 'Robô do escritório' && seen.last_seen_at, JSON.stringify(seen))
+  // Primeiro computador: a chave própria dele vira a chave das senhas do escritório.
+  keyId = (await as(ADMIN, () => one('select id, public_key from public.portal_secret_keys where active'))).id
+  assert(seen.key_id === keyId && hello.key_ready === true && hello.key_id === keyId && hello.key.n === PUBLIC_JWK.n, JSON.stringify({ seen, hello }))
 })
 await expectError('o hash do token não sai pela API', () => as(ADMIN, () => db.query('select token_hash from public.portal_robots')), /permission denied/)
 await expectError('robô não é cadastrado por fora da ativação', () =>
@@ -369,12 +373,12 @@ await expectError('robô não é cadastrado por fora da ativação', () =>
 )
 await expectError('token errado não fala com o banco', () => robot('select public.robot_hello($1) as h', ['token-errado']), /não autorizado/)
 await expectOk('administrador guarda a senha trancada (status "pronta", com auditoria)', async () => {
-  const row = await as(ADMIN, () => one('select (public.set_portal_secret($1, $2, $3)).*', [companyId, robotId, SEALED]))
+  const row = await as(ADMIN, () => one('select (public.set_portal_secret($1, $2, $3)).*', [companyId, keyId, SEALED]))
   assert(row.status === 'pronta' && row.secret_set_by === ADMIN, JSON.stringify(row))
   const log = await one("select new_values from public.audit_logs where table_name = 'company_portal_access' order by occurred_at desc limit 1")
   assert(!JSON.stringify(log.new_values).includes(SEALED), 'senha trancada na auditoria')
 })
-await expectError('colaborador não configura a senha', () => as(COLAB, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, robotId, SEALED])), /administrador/)
+await expectError('colaborador não configura a senha', () => as(COLAB, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, keyId, SEALED])), /administrador/)
 await expectError('ninguém lê a senha trancada pela API', () => as(ADMIN, () => db.query('select sealed_secret from public.company_portal_secrets')), /permission denied/)
 await expectError('busca exige a senha da Prefeitura configurada', async () => {
   const other = await one("select id from public.companies where cnpj = '00000000000191'")
@@ -531,7 +535,7 @@ await expectOk('senha recusada: a busca falha, o acesso fica "senha recusada" e 
     blocked = /recusou a senha/.test(e.message)
   })
   assert(blocked, 'deixou buscar com a senha recusada')
-  await as(ADMIN, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, robotId, SEALED]))
+  await as(ADMIN, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, keyId, SEALED]))
 })
 await expectOk('intervenção (ex.: mais de um cadastro de Empresa): para com a mensagem e a etapa', async () => {
   await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
@@ -765,21 +769,79 @@ await expectOk('atualizar extrato: sem inscrição conferida a lista é ignorada
   if (other) await expectErrorInline(() => as(COLAB, () => db.query('select public.resolve_fee_review($1, $2)', [other.id, 'marcar_paga'])), /Ação inválida/)
 })
 
-await expectOk('trocar de robô descarta as senhas trancadas para o anterior; desativar também', async () => {
-  const TOKEN2 = 'outro-token-ficticio-' + 'y'.repeat(40)
+console.log('\nRobô em vários computadores (a chave das senhas passa de um para o outro)')
+const TOKEN2 = 'outro-token-ficticio-' + 'y'.repeat(40)
+const TOKEN3 = 'terceiro-token-ficticio-' + 'z'.repeat(40)
+const SEALED_KEY = 'B'.repeat(400)
+let robot2
+const activateAs = async (token, name) => {
   const act = await newActivation()
-  const r = (await robot('select public.activate_portal_robot($1, $2, $3::jsonb, $4) as r', [act.code, 'Robô novo', JSON.stringify(PUBLIC_JWK), sha256hex(TOKEN2)])).r
+  return (await robot('select public.activate_portal_robot($1, $2, $3::jsonb, $4) as r', [act.code, name, JSON.stringify(PUBLIC_JWK), sha256hex(token)])).r
+}
+await expectOk('outro computador entra sem desativar o primeiro e sem apagar as senhas; fica aguardando a chave', async () => {
+  const secrets = await count('select count(*) from public.company_portal_secrets')
+  assert(secrets >= 1, 'sem senha para conferir')
+  const r = await activateAs(TOKEN2, 'Robô do escritório (OUTRO-PC)')
+  robot2 = r.robot_id
+  assert(r.key_ready === false, JSON.stringify(r))
+  assert((await count('select count(*) from public.portal_robots where active')) === 2, 'ativos')
+  assert((await count('select count(*) from public.company_portal_secrets')) === secrets, 'senhas apagadas')
+  assert((await one('select status from public.company_portal_access where company_id = $1', [companyId])).status === 'pronta', 'acesso')
+  assert((await robot('select public.robot_hello($1) as h', [TOKEN])).h.key_ready === true, 'o primeiro perdeu a chave')
+  assert((await robot('select public.robot_hello($1) as h', [TOKEN2])).h.key_ready === false, 'o novo já tem a chave?')
+})
+await expectOk('sem a chave, o computador novo não pega tarefa (o que tem a chave pega)', async () => {
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
+  assert((await robot('select public.robot_claim_portal_job($1, $2::text[]) as j', [TOKEN2, ALL_KINDS])).j === null, 'pegou sem a chave')
+  const j = await claim()
+  assert(j && j.sealed_secret === SEALED, JSON.stringify(j))
+  await robot("select public.robot_finish_portal_job($1, $2, 'cancelada', null, null, null, null, null) as r", [TOKEN, j.job_id])
+})
+await expectError('quem não tem a chave não entrega chave', () => robot('select public.robot_give_key($1, $2, $3)', [TOKEN2, robotId, SEALED_KEY]), /não tem a chave/)
+await expectError('ninguém lê a cópia da chave pela API', () => as(ADMIN, () => db.query('select sealed_key from public.portal_key_handoffs')), /permission denied/)
+await expectOk('o computador com a chave entrega uma cópia trancada; o novo confere e passa a trabalhar', async () => {
+  assert((await robot('select public.robot_take_key($1) as k', [TOKEN2])).k === null, 'chave antes da entrega')
+  assert((await robot('select public.robot_pending_key_handoffs($1) as p', [TOKEN2])).p.length === 0, 'quem não tem a chave vê pendências')
+  const pending = (await robot('select public.robot_pending_key_handoffs($1) as p', [TOKEN])).p
+  assert(pending.length === 1 && pending[0].robot_id === robot2 && pending[0].public_key.n === PUBLIC_JWK.n, JSON.stringify(pending))
+  await robot('select public.robot_give_key($1, $2, $3)', [TOKEN, robot2, SEALED_KEY])
+  assert((await robot('select public.robot_pending_key_handoffs($1) as p', [TOKEN])).p.length === 0, 'entrega repetida')
+  const k = (await robot('select public.robot_take_key($1) as k', [TOKEN2])).k
+  assert(k.sealed_key === SEALED_KEY && k.key_id === keyId && k.from === 'Robô do escritório', JSON.stringify(k))
+  await expectErrorInline(() => robot('select public.robot_confirm_key($1, $2)', [TOKEN2, robotId]), /Nenhuma chave/)
+  await robot('select public.robot_confirm_key($1, $2)', [TOKEN2, keyId])
+  assert((await robot('select public.robot_hello($1) as h', [TOKEN2])).h.key_ready === true, 'não ficou pronto')
+  assert((await count('select count(*) from public.portal_key_handoffs')) === 0, 'cópia ficou guardada')
+  const log = await one("select new_values from public.audit_logs where action = 'chave_das_senhas_entregue' order by occurred_at desc limit 1")
+  assert(log.new_values.computador === 'Robô do escritório (OUTRO-PC)' && log.new_values.entregue_por === 'Robô do escritório', JSON.stringify(log))
+  await as(COLAB, () => db.query('select public.request_portal_fee_jobs($1::uuid[], null)', [`{${companyId}}`]))
+  const j = (await robot('select public.robot_claim_portal_job($1, $2::text[]) as j', [TOKEN2, ALL_KINDS])).j
+  assert(j && j.sealed_secret === SEALED, 'o novo não pegou a tarefa')
+  await robot("select public.robot_finish_portal_job($1, $2, 'cancelada', null, null, null, null, null) as r", [TOKEN2, j.job_id])
+})
+await expectOk('desativar um computador não apaga as senhas; o mesmo computador ativado de novo desliga o acesso antigo dele', async () => {
+  await expectErrorInline(() => as(COLAB, () => db.query('select public.deactivate_portal_robot($1)', [robotId])), /administrador/)
+  await as(ADMIN, () => db.query('select public.deactivate_portal_robot($1)', [robotId]))
+  assert((await count('select count(*) from public.company_portal_secrets')) >= 1, 'senhas apagadas')
+  assert((await one('select status from public.company_portal_access where company_id = $1', [companyId])).status === 'pronta', 'acesso')
+  await expectErrorInline(() => robot('select public.robot_hello($1) as h', [TOKEN]), /não autorizado/)
+  const again = await activateAs(TOKEN3, 'Robô do escritório (OUTRO-PC)')
+  assert(again.key_ready === false, JSON.stringify(again))
+  assert(!(await one('select active from public.portal_robots where id = $1', [robot2])).active, 'acesso antigo do mesmo computador continua')
+  await expectErrorInline(() => robot('select public.robot_hello($1) as h', [TOKEN2]), /não autorizado/)
+  robot2 = again.robot_id
+})
+await expectError('colaborador não recomeça a chave das senhas', () => as(COLAB, () => db.query('select public.reset_portal_secret_key($1)', [robot2])), /administrador/)
+await expectOk('saída de emergência: recomeçar a chave apaga as senhas (todas pedem a senha de novo) e o computador passa a ter a chave', async () => {
+  await as(ADMIN, () => db.query('select public.reset_portal_secret_key($1)', [robot2]))
+  const key = await as(ADMIN, () => one('select id from public.portal_secret_keys where active'))
+  assert(key.id !== keyId, 'chave não mudou')
+  assert((await count('select count(*) from public.company_portal_secrets')) === 0, 'senhas ficaram')
   const acc = await one('select status, last_message from public.company_portal_access where company_id = $1', [companyId])
-  assert(acc.status === 'sem_senha' && /trocado/.test(acc.last_message), JSON.stringify(acc))
-  assert((await count('select count(*) from public.company_portal_secrets')) === 0, 'senhas antigas')
-  let old = false
-  await robot('select public.robot_hello($1) as h', [TOKEN]).catch(() => {
-    old = true
-  })
-  assert(old, 'robô antigo continua autorizado')
-  await expectErrorInline(() => as(COLAB, () => db.query('select public.deactivate_portal_robot($1)', [r.robot_id])), /administrador/)
-  await as(ADMIN, () => db.query('select public.deactivate_portal_robot($1)', [r.robot_id]))
-  assert((await count('select count(*) from public.portal_robots where active')) === 0, 'continua ativo')
+  assert(acc.status === 'sem_senha' && /recomeçada/.test(acc.last_message), JSON.stringify(acc))
+  assert((await robot('select public.robot_hello($1) as h', [TOKEN3])).h.key_ready === true, 'computador sem a chave nova')
+  await expectErrorInline(() => as(ADMIN, () => db.query('select public.set_portal_secret($1, $2, $3)', [companyId, keyId, SEALED])), /chave das senhas mudou/)
+  await as(ADMIN, () => db.query('select public.deactivate_portal_robot($1)', [robot2]))
 })
 
 console.log('\nAlertas, auditoria e busca')

@@ -75,6 +75,8 @@ class Tray:
             self.notify("Falta ativar este computador: clique com o botão direito no ícone → Ativar este computador.")
         elif status == "desativado":
             self.notify("Este robô foi desativado no sistema. Para usar de novo: botão direito no ícone → Ativar.")
+        elif status == "aguardando_chave":
+            self.notify("Esperando a chave das senhas: deixe ligado um computador que já tenha o robô; ela chega sozinha.")
 
     def notify(self, message: str) -> None:
         try:

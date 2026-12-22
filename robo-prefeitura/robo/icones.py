@@ -21,6 +21,7 @@ STATUS_COLORS: dict[str, tuple[int, int, int]] = {
     "iniciando": GRAY,
     "esperando": GREEN,
     "trabalhando": BRAND,
+    "aguardando_chave": ORANGE,
     "sem_conexao": ORANGE,
     "atualizando": ORANGE,
     "desligando": ORANGE,

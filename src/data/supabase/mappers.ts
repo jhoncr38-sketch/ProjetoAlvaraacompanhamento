@@ -329,11 +329,12 @@ export function toPortalItem(r: Row | null): PortalFeeItem | null {
   return item
 }
 
-export const toPortalRobot = (r: Row): PortalRobot => ({
+export const toPortalRobot = (r: Row, activeKeyId: string | null): PortalRobot => ({
   id: r.id,
   name: r.name,
   publicKey: r.public_key,
   active: r.active,
+  keyReady: !!activeKeyId && r.key_id === activeKeyId,
   lastSeenAt: r.last_seen_at,
   createdAt: r.created_at,
 })

@@ -18,6 +18,7 @@ export const qk = {
   documents: (f: { companyId?: string; companyLicenseId?: string } = {}) => ['documents', f] as const,
   fees: (f: { companyId?: string } = {}) => ['fees', f] as const,
   portalRobots: ['portal', 'robots'] as const,
+  portalSecretKey: ['portal', 'secret-key'] as const,
   portalAccess: ['portal', 'access'] as const,
   portalJobs: (f: { companyId?: string; batchId?: string } = {}) => ['portal', 'jobs', f] as const,
   feeReviews: (f: { companyId?: string } = {}) => ['portal', 'reviews', f] as const,
@@ -73,6 +74,12 @@ export function useFees(filter: { companyId?: string } = {}) {
 export function usePortalRobots(poll = false) {
   const ds = useDataSource()
   return useQuery({ queryKey: qk.portalRobots, queryFn: () => ds.portal.listRobots(), refetchInterval: poll ? 3000 : false })
+}
+
+/** Chave das senhas do escritório (parte pública), para trancar a senha no navegador. */
+export function usePortalSecretKey() {
+  const ds = useDataSource()
+  return useQuery({ queryKey: qk.portalSecretKey, queryFn: () => ds.portal.getSecretKey() })
 }
 
 export function usePortalAccess() {

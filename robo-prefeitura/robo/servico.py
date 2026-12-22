@@ -29,6 +29,7 @@ log = logging.getLogger("robo")
 STATUS_TEXT = {
     "iniciando": "Ligando…",
     "esperando": "Ligado: esperando pedidos do sistema",
+    "aguardando_chave": "Esperando a chave das senhas de outro computador",
     "trabalhando": "Trabalhando numa tarefa da Prefeitura",
     "sem_conexao": "Sem conexão com o sistema (tentando de novo)",
     "ativar": "Falta ativar este computador",
@@ -174,6 +175,10 @@ class Service:
             return None
 
     def _wait_reactivation(self) -> None:
+        log.warning(
+            "Este computador foi desativado no sistema (Configurações → Prefeitura). "
+            "Para voltar a usar: botão direito no ícone ao lado do relógio → Ativar este computador."
+        )
         self.set_status("desativado")
         before = self._activation_stamp()
         while not self.should_stop():
@@ -272,6 +277,7 @@ def run_real_worker(service: Service, creds: RobotCredentials) -> int:  # pragma
             statement=make_statement,
             status=service.set_status,
             sleep=service.sleep,
+            save_key=lambda key: service.vault_factory().save_secret_key(key),
         )
 
 

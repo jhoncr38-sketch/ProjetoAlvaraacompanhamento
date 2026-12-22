@@ -22,7 +22,7 @@ import type {
   FeeInput,
   SearchResult,
 } from '../types'
-import { addGuideDemo, addPortalDemo, addStatementDemo, demoGuidePdf, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
+import { addGuideDemo, addPortalDemo, addStatementDemo, DEMO_ROBOT_KEY, DEMO_SECRET_KEY_ID, demoGuidePdf, demoPortalExtract, demoRegistration, MANUAL_FEE_FIELDS } from './demo-portal'
 import { addMissingCatalog, createDemoDatabase } from './demo-seed'
 import { createDemoSimulationData } from './demo-simulation-seed'
 import { createMockSimulationRepository } from './mock-simulation-repository'
@@ -1049,9 +1049,13 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
     portal: {
       async listRobots() {
         await wait()
-        // O robô simulado da demonstração está sempre ligado.
+        // O robô simulado da demonstração está sempre ligado e com a chave das senhas.
         const now = new Date().toISOString()
-        return clone(db.portalRobots).map((r) => (r.active ? { ...r, lastSeenAt: now } : r))
+        return clone(db.portalRobots).map((r) => (r.active ? { ...r, keyReady: r.keyReady ?? true, lastSeenAt: now } : { ...r, keyReady: r.keyReady ?? false }))
+      },
+      async getSecretKey() {
+        await wait()
+        return { id: DEMO_SECRET_KEY_ID, publicKey: DEMO_ROBOT_KEY }
       },
       async createRobotActivation() {
         await wait()
@@ -1066,23 +1070,31 @@ export function createMockDataSource(options: MockDataSourceOptions = {}): DataS
         authorize('portal:secret')
         const robot = db.portalRobots.find((r) => r.id === robotId && r.active)
         if (!robot) throw new AppError('NOT_FOUND', 'Robô não encontrado ou já desativado.')
+        // As senhas continuam: valem para os outros computadores.
         robot.active = false
+        persist()
+      },
+      async resetSecretKey(robotId) {
+        await wait()
+        authorize('portal:secret')
+        if (!db.portalRobots.some((r) => r.id === robotId && r.active)) throw new AppError('NOT_FOUND', 'Robô não encontrado ou desativado.')
         const now = nowISO()
         for (const access of db.portalAccess) {
           if (access.status === 'sem_senha') continue
-          Object.assign(access, { status: 'sem_senha', secretSetAt: null, secretSetBy: null, lastMessage: 'O robô foi desativado: configure a senha de novo.', updatedAt: now })
+          Object.assign(access, { status: 'sem_senha', secretSetAt: null, secretSetBy: null, lastMessage: 'A chave das senhas foi recomeçada: configure a senha de novo.', updatedAt: now })
         }
+        for (const r of db.portalRobots) r.keyReady = r.id === robotId
         persist()
       },
       async listAccess() {
         await wait()
         return clone(db.portalAccess)
       },
-      async setSecret(companyId, robotId, sealedSecret) {
+      async setSecret(companyId, keyId, sealedSecret) {
         await wait()
         authorize('portal:secret')
         findCompany(companyId)
-        if (!db.portalRobots.some((r) => r.id === robotId && r.active)) throw new AppError('NOT_FOUND', 'Robô não encontrado ou desativado.')
+        if (keyId !== DEMO_SECRET_KEY_ID) throw new AppError('NOT_FOUND', 'A chave das senhas mudou. Recarregue a página e digite a senha de novo.')
         // A senha já chega trancada; a demonstração nem guarda o envelope (só registra que existe senha).
         if (!/^[A-Za-z0-9+/]+={0,2}$/.test(sealedSecret) || sealedSecret.length < 300 || sealedSecret.length > 1400) {
           throw new AppError('VALIDATION', 'Senha trancada inválida.')

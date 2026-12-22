@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AlertDraft } from '@/domain/alert-rules'
 import { normalizeCnae } from '@/domain/format'
-import type { UserProfile } from '@/domain/types'
+import type { PortalSecretKey, UserProfile } from '@/domain/types'
 import { AppError } from '../errors'
 import type { CompanyHistoryCounts, CompanyInput, DataSource, DocumentInput, FeeInput } from '../types'
 import { createSupabaseBrowserClient } from './client'
@@ -162,6 +162,12 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
       size_bytes: file?.size ?? null,
       uploaded_by_name: profile?.fullName ?? '',
     }
+  }
+
+  /** Chave das senhas do escritório (parte pública), ou null antes do primeiro computador com o robô. */
+  async function activeSecretKey(): Promise<PortalSecretKey | null> {
+    const row = (await run(sb.from('portal_secret_keys').select('id, public_key').eq('active', true).maybeSingle())) as Row | null
+    return row ? { id: row.id, publicKey: row.public_key } : null
   }
 
   return {
@@ -491,9 +497,11 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
     portal: {
       async listRobots() {
         // Colunas explícitas: o hash do token do robô não é liberado para a API.
-        const columns = 'id, name, public_key, active, last_seen_at, created_at, deactivated_at'
-        return ((await run(sb.from('portal_robots').select(columns).order('created_at'))) as Row[]).map(toPortalRobot)
+        const columns = 'id, name, public_key, active, key_id, last_seen_at, created_at, deactivated_at'
+        const [rows, key] = await Promise.all([run(sb.from('portal_robots').select(columns).order('created_at')), activeSecretKey()])
+        return (rows as Row[]).map((r) => toPortalRobot(r, key?.id ?? null))
       },
+      getSecretKey: activeSecretKey,
       async createRobotActivation() {
         const r = (await run(sb.rpc('create_portal_robot_activation'))) as { code: string; expires_at: string }
         return { code: r.code, expiresAt: r.expires_at }
@@ -501,11 +509,14 @@ export function createSupabaseDataSource(url: string, anonKey: string, client?: 
       async deactivateRobot(robotId) {
         await run(sb.rpc('deactivate_portal_robot', { p_robot_id: robotId }))
       },
+      async resetSecretKey(robotId) {
+        await run(sb.rpc('reset_portal_secret_key', { p_robot_id: robotId }))
+      },
       async listAccess() {
         return (await selectAll(() => sb.from('company_portal_access').select('*').order('company_id'))).map(toPortalAccess)
       },
-      async setSecret(companyId, robotId, sealedSecret) {
-        return toPortalAccess(await runOne(sb.rpc('set_portal_secret', { p_company_id: companyId, p_robot_id: robotId, p_sealed: sealedSecret }).single()))
+      async setSecret(companyId, keyId, sealedSecret) {
+        return toPortalAccess(await runOne(sb.rpc('set_portal_secret', { p_company_id: companyId, p_key_id: keyId, p_sealed: sealedSecret }).single()))
       },
       async clearSecret(companyId) {
         await run(sb.rpc('clear_portal_secret', { p_company_id: companyId }))

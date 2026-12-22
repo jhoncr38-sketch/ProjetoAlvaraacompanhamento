@@ -47,7 +47,8 @@ def cmd_activate(code: str | None) -> int:
         print(f"\nNão deu certo: {message}")
         return 1
     print(f"\nPronto! Este computador foi ativado como '{message}'.")
-    print("Agora configure a senha da Prefeitura nas empresas (no sistema, aba Taxas de cada empresa).")
+    print("Se outro computador do escritório já tem o robô, as senhas da Prefeitura chegam sozinhas quando ele estiver ligado.")
+    print("Se este é o primeiro, configure a senha da Prefeitura nas empresas (no sistema, aba Taxas de cada empresa).")
     return 0
 
 
@@ -63,8 +64,9 @@ def cmd_activate_window() -> int:  # pragma: no cover - janela de verdade
         settings = get_settings()
         if Vault().is_activated() and not messagebox.askyesno(
             title,
-            "Este computador já está ativado.\n\nAtivar de novo troca o robô no sistema: as senhas da Prefeitura "
-            "das empresas precisarão ser configuradas de novo.\n\nAtivar de novo mesmo assim?",
+            "Este computador já está ativado.\n\nAtivar de novo cria um acesso novo para este computador. As senhas "
+            "da Prefeitura continuam guardadas: chegam de novo de outro computador com o robô.\n\n"
+            "Ativar de novo mesmo assim?",
             icon="warning",
             parent=root,
         ):
@@ -81,7 +83,8 @@ def cmd_activate_window() -> int:  # pragma: no cover - janela de verdade
             messagebox.showinfo(
                 title,
                 f"Pronto! Este computador foi ativado como '{message}'.\n\n"
-                "O robô começa a trabalhar sozinho em alguns segundos.",
+                "O robô começa a trabalhar sozinho em alguns segundos. Se outro computador do escritório já tem o "
+                "robô, as senhas da Prefeitura chegam sozinhas quando ele estiver ligado.",
                 parent=root,
             )
             return 0
@@ -134,6 +137,7 @@ def cmd_run(visible: bool, once: bool) -> int:
                 stop=STOP_FLAG.exists,
                 guide=make_guide,
                 statement=make_statement,
+                save_key=Vault().save_secret_key,
             )
         except KeyboardInterrupt:
             log.info("Robô desligado.")
@@ -155,6 +159,8 @@ def cmd_status() -> int:
     try:
         hello = RobotApi(settings, creds.token).hello()
         print(f"Ativado como '{hello['name']}'. Tributos aceitos: {', '.join(hello.get('tax_names') or [])}")
+        if hello.get("key_ready") is False:
+            print("Ainda esperando a chave das senhas: deixe ligado um computador que já tenha o robô.")
         return 0
     except ApiError as exc:
         print(f"Ativado neste computador, mas o sistema recusou: {exc}")
